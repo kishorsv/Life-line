@@ -1,0 +1,309 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import {
+  ActiveTab,
+  CitizenReport,
+  EmergencyMode,
+  Facility,
+  Incident,
+  Language,
+  NotificationItem,
+  SectorData,
+  Theme,
+  WeatherData,
+} from '../types';
+import { getTranslation } from '../utils/translations';
+
+interface AppContextType {
+  page: 'landing' | 'dashboard';
+  setPage: (page: 'landing' | 'dashboard') => void;
+  activeTab: ActiveTab;
+  setActiveTab: (tab: ActiveTab) => void;
+  selectedSector: SectorData | null;
+  setSelectedSector: (sector: SectorData | null) => void;
+  selectedFacility: Facility | null;
+  setSelectedFacility: (facility: Facility | null) => void;
+  selectedIncident: Incident | null;
+  setSelectedIncident: (incident: Incident | null) => void;
+  sectors: SectorData[];
+  facilities: Facility[];
+  incidents: Incident[];
+  citizenReports: CitizenReport[];
+  weather: WeatherData | null;
+  emergencyMode: EmergencyMode;
+  setEmergencyMode: (mode: EmergencyMode) => void;
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  toggleTheme: () => void;
+  is3DMode: boolean;
+  setIs3DMode: (val: boolean) => void;
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
+  notifications: NotificationItem[];
+  acknowledgeNotification: (id: string) => void;
+  isExplainModalOpen: boolean;
+  setIsExplainModalOpen: (open: boolean) => void;
+  isTTSModalOpen: boolean;
+  setIsTTSModalOpen: (open: boolean) => void;
+  isNewIncidentModalOpen: boolean;
+  setIsNewIncidentModalOpen: (open: boolean) => void;
+  isEditFacilityModalOpen: boolean;
+  setIsEditFacilityModalOpen: (open: boolean) => void;
+  t: ReturnType<typeof getTranslation>;
+  refreshData: () => Promise<void>;
+  updateFacilityCapacity: (id: string, occupancy: number, water: number, status?: Facility['status']) => Promise<void>;
+  addIncident: (data: Partial<Incident>) => Promise<Incident>;
+  updateIncidentState: (id: string, status: Incident['status'], assignedUnit?: string, etaMinutes?: number) => Promise<void>;
+  submitCitizenReport: (data: Partial<CitizenReport> & { imageBase64?: string }) => Promise<CitizenReport>;
+}
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [page, setPage] = useState<'landing' | 'dashboard'>('landing');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [sectors, setSectors] = useState<SectorData[]>([]);
+  const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
+  const [selectedSector, setSelectedSector] = useState<SectorData | null>(null);
+  const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
+  const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [emergencyMode, setEmergencyMode] = useState<EmergencyMode>('Disaster');
+  const [language, setLanguage] = useState<Language>('en');
+  const [theme, setTheme] = useState<Theme>('dark');
+  const [is3DMode, setIs3DMode] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [isExplainModalOpen, setIsExplainModalOpen] = useState(false);
+  const [isTTSModalOpen, setIsTTSModalOpen] = useState(false);
+  const [isNewIncidentModalOpen, setIsNewIncidentModalOpen] = useState(false);
+  const [isEditFacilityModalOpen, setIsEditFacilityModalOpen] = useState(false);
+
+  const [notifications, setNotifications] = useState<NotificationItem[]>([
+    {
+      id: 'NOTIF-1',
+      title: 'CRITICAL: Heat Stroke Surge at 7th Ave SW',
+      message: '3 elderly individuals collapsed. Triage Medic-02 dispatched. Pre-position cooling bus.',
+      severity: 'CRITICAL',
+      timestamp: '6 mins ago',
+      read: false,
+      sectorId: 'SEC-DOWNTOWN',
+    },
+    {
+      id: 'NOTIF-2',
+      title: 'ELEVATED: Bow River Underpass Flooded',
+      message: 'Submersion depth 0.9m. Bridge barricaded by HAZMAT-01 unit.',
+      severity: 'ELEVATED',
+      timestamp: '18 mins ago',
+      read: false,
+      sectorId: 'SEC-RIVERBED',
+    },
+    {
+      id: 'NOTIF-3',
+      title: 'FACILITY ALERT: Riverbed Community Pavilion At Capacity',
+      message: 'Occupancy 440/450. Diverting incoming evacuees to Memorial High School.',
+      severity: 'CRITICAL',
+      timestamp: '22 mins ago',
+      read: false,
+      sectorId: 'SEC-RIVERBED',
+    },
+  ]);
+
+  const t = getTranslation(language);
+
+  // Sync theme to root class
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    } else {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const refreshData = async () => {
+    try {
+      // 1. Weather
+      const weatherRes = await fetch('/api/weather/current');
+      if (weatherRes.ok) {
+        const weatherJson = await weatherRes.json();
+        setWeather(weatherJson);
+      }
+
+      // 2. Sectors
+      const sectorsRes = await fetch('/api/sectors');
+      if (sectorsRes.ok) {
+        const data = await sectorsRes.json();
+        setSectors(data.sectors || []);
+        if (!selectedSector && data.sectors?.length > 0) {
+          setSelectedSector(data.sectors[0]);
+        }
+      }
+
+      // 3. Facilities
+      const facRes = await fetch('/api/facilities');
+      if (facRes.ok) {
+        const data = await facRes.json();
+        setFacilities(data.facilities || []);
+      }
+
+      // 4. Incidents
+      const incRes = await fetch('/api/incidents');
+      if (incRes.ok) {
+        const data = await incRes.json();
+        setIncidents(data.incidents || []);
+      }
+
+      // 5. Citizen Reports
+      const citRes = await fetch('/api/citizen-reports');
+      if (citRes.ok) {
+        const data = await citRes.json();
+        setCitizenReports(data.reports || []);
+      }
+    } catch (err) {
+      console.error('Failed to refresh data from server API:', err);
+    }
+  };
+
+  useEffect(() => {
+    refreshData();
+    const interval = setInterval(refreshData, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const updateFacilityCapacity = async (id: string, occupancy: number, water: number, status?: Facility['status']) => {
+    try {
+      const res = await fetch(`/api/facilities/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentOccupancy: occupancy, waterSupplyLiters: water, status }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFacilities((prev) => prev.map((f) => (f.id === id ? data.facility : f)));
+        if (selectedFacility?.id === id) {
+          setSelectedFacility(data.facility);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to update facility:', err);
+    }
+  };
+
+  const addIncident = async (payload: Partial<Incident>): Promise<Incident> => {
+    const res = await fetch('/api/incidents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.incident) {
+      setIncidents((prev) => [data.incident, ...prev]);
+      setSelectedIncident(data.incident);
+      return data.incident;
+    }
+    throw new Error('Failed to create incident');
+  };
+
+  const updateIncidentState = async (id: string, status: Incident['status'], assignedUnit?: string, etaMinutes?: number) => {
+    try {
+      const res = await fetch(`/api/incidents/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, assignedUnit, etaMinutes }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setIncidents((prev) => prev.map((i) => (i.id === id ? data.incident : i)));
+        if (selectedIncident?.id === id) {
+          setSelectedIncident(data.incident);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to update incident:', err);
+    }
+  };
+
+  const submitCitizenReport = async (payload: Partial<CitizenReport> & { imageBase64?: string }) => {
+    const res = await fetch('/api/citizen-reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.report) {
+      setCitizenReports((prev) => [data.report, ...prev]);
+      return data.report;
+    }
+    throw new Error('Failed to submit report');
+  };
+
+  const acknowledgeNotification = (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        page,
+        setPage,
+        activeTab,
+        setActiveTab,
+        selectedSector,
+        setSelectedSector,
+        selectedFacility,
+        setSelectedFacility,
+        selectedIncident,
+        setSelectedIncident,
+        sectors,
+        facilities,
+        incidents,
+        citizenReports,
+        weather,
+        emergencyMode,
+        setEmergencyMode,
+        language,
+        setLanguage,
+        theme,
+        setTheme,
+        toggleTheme,
+        is3DMode,
+        setIs3DMode,
+        searchQuery,
+        setSearchQuery,
+        notifications,
+        acknowledgeNotification,
+        isExplainModalOpen,
+        setIsExplainModalOpen,
+        isTTSModalOpen,
+        setIsTTSModalOpen,
+        isNewIncidentModalOpen,
+        setIsNewIncidentModalOpen,
+        isEditFacilityModalOpen,
+        setIsEditFacilityModalOpen,
+        t,
+        refreshData,
+        updateFacilityCapacity,
+        addIncident,
+        updateIncidentState,
+        submitCitizenReport,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) throw new Error('useApp must be used within AppProvider');
+  return context;
+};

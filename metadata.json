@@ -1,0 +1,6 @@
+{
+  "name": "LIFE-LINE AI — Predictive Community Vulnerability & Resource Intelligence",
+  "description": "Next-generation smart city GIS emergency intelligence platform that anticipates climate risks, optimizes emergency resources, and accelerates response coordination.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
