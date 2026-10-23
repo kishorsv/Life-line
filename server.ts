@@ -32,6 +32,16 @@ if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_
 }
 
 // In-Memory Database Store
+export interface HistoricalRiskSnapshot {
+  riskScore: number;
+  heatRisk: number;
+  floodRisk: number;
+  lst: number;
+  category: 'Critical' | 'Elevated' | 'Moderate' | 'Low';
+  trendNote: string;
+  riverLevelMeters?: number;
+}
+
 export interface SectorData {
   id: string;
   name: string;
@@ -54,6 +64,7 @@ export interface SectorData {
   polygon: [number, number][];
   activeIncidentsCount: number;
   keyDrivers: string[];
+  historical24h?: HistoricalRiskSnapshot;
 }
 
 export interface Facility {
@@ -138,6 +149,15 @@ const sectors: SectorData[] = [
     ],
     activeIncidentsCount: 7,
     keyDrivers: ['Dense concrete cover (+3.2°C UHI)', 'Low canopy shade (NDVI 0.12)', 'High elder transit density'],
+    historical24h: {
+      riskScore: 68,
+      heatRisk: 71,
+      floodRisk: 30,
+      lst: 34.1,
+      category: 'Elevated',
+      trendNote: 'Cumulative solar irradiance trapped in high-rise concrete canyons with zero overnight cool-down (+16 pts).',
+      riverLevelMeters: 2.1,
+    },
   },
   {
     id: 'SEC-RIVERBED',
@@ -166,6 +186,15 @@ const sectors: SectorData[] = [
     ],
     activeIncidentsCount: 9,
     keyDrivers: ['Bow River cresting +1.8m above normal', 'Stormwater drainage saturation 92%', 'Main bridge embankment flooded'],
+    historical24h: {
+      riskScore: 54,
+      heatRisk: 46,
+      floodRisk: 58,
+      lst: 26.5,
+      category: 'Moderate',
+      trendNote: 'Mountain snowpack runoff surged upstream, elevating river gauge by +1.8m into residential lowlands (+34 pts).',
+      riverLevelMeters: 2.4,
+    },
   },
   {
     id: 'SEC-EASTIND',
@@ -194,6 +223,15 @@ const sectors: SectorData[] = [
     ],
     activeIncidentsCount: 4,
     keyDrivers: ['Asphalt thermal retention (LST 39.4°C)', 'Chemical storage proximity', 'Truck corridor congestion'],
+    historical24h: {
+      riskScore: 59,
+      heatRisk: 64,
+      floodRisk: 32,
+      lst: 35.8,
+      category: 'Moderate',
+      trendNote: 'Industrial metal roofing and wide asphalt parking lots absorbed sustained heat during peak hours (+12 pts).',
+      riverLevelMeters: 2.2,
+    },
   },
   {
     id: 'SEC-SOUTHRES',
@@ -222,6 +260,15 @@ const sectors: SectorData[] = [
     ],
     activeIncidentsCount: 3,
     keyDrivers: ['Moderate park cover', 'School gym shelter network active', 'Steady municipal water pressure'],
+    historical24h: {
+      riskScore: 46,
+      heatRisk: 48,
+      floodRisk: 22,
+      lst: 29.4,
+      category: 'Moderate',
+      trendNote: 'Mature neighborhood boulevard trees and residential lawn irrigation buffered temperature rise (+6 pts).',
+      riverLevelMeters: 2.1,
+    },
   },
   {
     id: 'SEC-WESTHIGH',
@@ -250,6 +297,15 @@ const sectors: SectorData[] = [
     ],
     activeIncidentsCount: 1,
     keyDrivers: ['High tree canopy (NDVI 0.58)', 'Elevated natural drainage', 'Surplus cooling capacity'],
+    historical24h: {
+      riskScore: 26,
+      heatRisk: 28,
+      floodRisk: 14,
+      lst: 25.0,
+      category: 'Low',
+      trendNote: 'High elevation wind circulation and extensive greenbelt canopy maintained stable baseline (+2 pts).',
+      riverLevelMeters: 2.0,
+    },
   },
 ];
 

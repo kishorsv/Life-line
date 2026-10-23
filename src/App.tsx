@@ -18,9 +18,10 @@ import { ExplainableAIModal } from './components/modals/ExplainableAIModal';
 import { AudioBroadcastModal } from './components/modals/AudioBroadcastModal';
 import { NewIncidentModal } from './components/modals/NewIncidentModal';
 import { EditFacilityModal } from './components/modals/EditFacilityModal';
+import { UrgentAlertToast } from './components/dashboard/UrgentAlertToast';
 
 const AppContent: React.FC = () => {
-  const { page, activeTab } = useApp();
+  const { page, activeTab, currentBreachAlert, dismissCurrentAlert } = useApp();
 
   if (page === 'landing') {
     return <LandingPage />;
@@ -28,6 +29,9 @@ const AppContent: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-[#080C14] text-slate-100 overflow-hidden font-sans">
+      {/* Urgent Threshold Breach Floating Toast */}
+      <UrgentAlertToast alert={currentBreachAlert} onDismiss={dismissCurrentAlert} />
+
       {/* Top Command Bar */}
       <CommandBar />
 

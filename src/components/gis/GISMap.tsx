@@ -16,6 +16,13 @@ import {
   Box,
   MapPin,
   ExternalLink,
+  History,
+  TrendingUp,
+  Clock,
+  ArrowUpRight,
+  Activity,
+  X,
+  Sparkles,
 } from 'lucide-react';
 
 export const GISMap: React.FC = () => {
@@ -32,6 +39,12 @@ export const GISMap: React.FC = () => {
     is3DMode,
     setIs3DMode,
     setIsExplainModalOpen,
+    showHistoricalComparison,
+    setShowHistoricalComparison,
+    historicalComparisonMode,
+    setHistoricalComparisonMode,
+    historicalTimelineHour,
+    setHistoricalTimelineHour,
   } = useApp();
 
   const [zoomLevel, setZoomLevel] = useState<number>(1);
@@ -98,6 +111,80 @@ export const GISMap: React.FC = () => {
     if (heatRisk >= 70) return '#F97316';
     if (heatRisk >= 50) return '#EAB308';
     if (heatRisk >= 35) return '#06B6D4';
+    return '#10B981';
+  };
+
+  // Helper for computing effective metrics based on 24h historical comparison
+  const getSectorEffectiveMetrics = (sec: SectorData) => {
+    const hist = sec.historical24h;
+    if (!showHistoricalComparison || !hist) {
+      return {
+        riskScore: sec.riskScore,
+        heatRisk: sec.heatRisk,
+        floodRisk: sec.floodRisk,
+        lst: sec.lst,
+        deltaRisk: 0,
+        deltaHeat: 0,
+        deltaLst: 0,
+        category: sec.category,
+      };
+    }
+
+    const deltaRisk = sec.riskScore - hist.riskScore;
+    const deltaHeat = sec.heatRisk - hist.heatRisk;
+    const deltaLst = +(sec.lst - hist.lst).toFixed(1);
+
+    if (historicalComparisonMode === 'baseline') {
+      return {
+        riskScore: hist.riskScore,
+        heatRisk: hist.heatRisk,
+        floodRisk: hist.floodRisk,
+        lst: hist.lst,
+        deltaRisk,
+        deltaHeat,
+        deltaLst,
+        category: hist.category,
+      };
+    }
+
+    if (historicalComparisonMode === 'delta') {
+      return {
+        riskScore: sec.riskScore,
+        heatRisk: sec.heatRisk,
+        floodRisk: sec.floodRisk,
+        lst: sec.lst,
+        deltaRisk,
+        deltaHeat,
+        deltaLst,
+        category: sec.category,
+      };
+    }
+
+    // Timeline scrubbing interpolation (from -24h to 0h)
+    const tFactor = Math.max(0, Math.min(1, (historicalTimelineHour + 24) / 24));
+    return {
+      riskScore: Math.round(hist.riskScore + deltaRisk * tFactor),
+      heatRisk: Math.round(hist.heatRisk + deltaHeat * tFactor),
+      floodRisk: Math.round(hist.floodRisk + (sec.floodRisk - hist.floodRisk) * tFactor),
+      lst: +(hist.lst + deltaLst * tFactor).toFixed(1),
+      deltaRisk,
+      deltaHeat,
+      deltaLst,
+      category: tFactor > 0.5 ? sec.category : hist.category,
+    };
+  };
+
+  const getDeltaFillColor = (deltaRisk: number) => {
+    if (deltaRisk >= 15) return 'rgba(239, 68, 68, 0.55)'; // Rapid surge
+    if (deltaRisk >= 6) return 'rgba(245, 158, 11, 0.45)'; // Moderate surge
+    if (deltaRisk >= 0) return 'rgba(6, 182, 212, 0.28)'; // Stable
+    return 'rgba(16, 185, 129, 0.28)'; // Improving
+  };
+
+  const getDeltaStrokeColor = (deltaRisk: number) => {
+    if (deltaRisk >= 15) return '#EF4444';
+    if (deltaRisk >= 6) return '#F59E0B';
+    if (deltaRisk >= 0) return '#06B6D4';
     return '#10B981';
   };
 
@@ -311,6 +398,16 @@ export const GISMap: React.FC = () => {
               <stop offset="70%" stopColor="#0284c7" stopOpacity="0.25" />
               <stop offset="100%" stopColor="#0c4a6e" stopOpacity="0.0" />
             </radialGradient>
+
+            {/* Historical Escalation Diagonal Hatch Pattern */}
+            <pattern id="escalation-hatch" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+              <line x1="0" y1="0" x2="0" y2="8" stroke="#EF4444" strokeWidth="1.5" opacity="0.65" />
+            </pattern>
+
+            {/* Historical 24h Stipple Pattern */}
+            <pattern id="historical-stipple" width="10" height="10" patternUnits="userSpaceOnUse">
+              <circle cx="5" cy="5" r="1.2" fill="#38BDF8" opacity="0.45" />
+            </pattern>
           </defs>
 
           {/* Background Map Canvas */}
@@ -339,6 +436,26 @@ export const GISMap: React.FC = () => {
             strokeWidth="0.75"
           />
 
+          {/* 24-Hour River Crest Comparison Baseline */}
+          {showHistoricalComparison && (
+            <g>
+              <path
+                d="M 120,50 Q 290,150 430,200 T 620,270 T 780,240 T 960,260"
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth="2"
+                strokeDasharray="6 3"
+                opacity="0.85"
+              />
+              <text x="730" y="222" fill="#38BDF8" fontSize="9" fontFamily="monospace" fontWeight="600">
+                ---- T-24h NOMINAL RIVER (2.4m)
+              </text>
+              <text x="730" y="278" fill="#F87171" fontSize="9" fontFamily="monospace" fontWeight="600">
+                ▲ LIVE CREST +1.8m (4.2m)
+              </text>
+            </g>
+          )}
+
           {/* Flood Inundation Zones (when active) */}
           {showFloodLayer && (
             <g className="transition-opacity duration-300">
@@ -351,10 +468,13 @@ export const GISMap: React.FC = () => {
             </g>
           )}
 
-          {/* Sector Boundary Polygons & Heat Risk Mesh (inspired by Calgary Heat Island screenshot) */}
+          {/* Sector Boundary Polygons & Heat Risk Mesh (with 24h Comparison Support) */}
           {showHeatLayer &&
             sectors.map((sec) => {
               const isSelected = selectedSector?.id === sec.id;
+              const eff = getSectorEffectiveMetrics(sec);
+              const hist = sec.historical24h;
+
               // Map sector polygon points
               const pathData = sec.polygon
                 .map((pt, idx) => {
@@ -365,21 +485,66 @@ export const GISMap: React.FC = () => {
 
               const center = projectCoords(sec.lat, sec.lng);
 
+              // Determine fill and stroke based on historical comparison mode
+              let sectorFill = getHeatFillColor(eff.heatRisk);
+              let sectorStroke = isSelected ? '#38bdf8' : getHeatStrokeColor(eff.heatRisk);
+
+              if (showHistoricalComparison) {
+                if (historicalComparisonMode === 'delta') {
+                  sectorFill = getDeltaFillColor(eff.deltaRisk);
+                  sectorStroke = isSelected ? '#FFFFFF' : getDeltaStrokeColor(eff.deltaRisk);
+                } else if (historicalComparisonMode === 'baseline') {
+                  sectorFill = getHeatFillColor(eff.heatRisk);
+                  sectorStroke = isSelected ? '#38BDF8' : getHeatStrokeColor(eff.heatRisk);
+                }
+              }
+
               return (
                 <g key={sec.id} className="cursor-pointer" onClick={() => setSelectedSector(sec)}>
-                  {/* Heat Polygon */}
+                  {/* Dual Overlay: Historical 24h Baseline Ghost Polygon */}
+                  {showHistoricalComparison &&
+                    (historicalComparisonMode === 'overlay' || historicalComparisonMode === 'delta') &&
+                    hist && (
+                      <path
+                        d={pathData}
+                        fill="url(#historical-stipple)"
+                        stroke="#38BDF8"
+                        strokeWidth={1.5}
+                        strokeDasharray="5 3"
+                        opacity={0.8}
+                        className="pointer-events-none"
+                      />
+                    )}
+
+                  {/* Primary / Live Risk Heatmap Polygon */}
                   <path
                     d={pathData}
-                    fill={getHeatFillColor(sec.heatRisk)}
-                    stroke={isSelected ? '#38bdf8' : getHeatStrokeColor(sec.heatRisk)}
-                    strokeWidth={isSelected ? 2.5 : 1.2}
-                    strokeDasharray={sec.category === 'Critical' ? '4 2' : 'none'}
+                    fill={sectorFill}
+                    stroke={sectorStroke}
+                    strokeWidth={isSelected ? 2.5 : 1.3}
+                    strokeDasharray={
+                      showHistoricalComparison && historicalComparisonMode === 'baseline'
+                        ? '6 3'
+                        : sec.category === 'Critical'
+                        ? '4 2'
+                        : 'none'
+                    }
                     className="transition-all hover:opacity-90"
                   />
 
+                  {/* Rapid Escalation Hatch Overlay in Delta Mode */}
+                  {showHistoricalComparison && historicalComparisonMode === 'delta' && eff.deltaRisk >= 15 && (
+                    <path
+                      d={pathData}
+                      fill="url(#escalation-hatch)"
+                      opacity={0.4}
+                      className="pointer-events-none"
+                    />
+                  )}
+
                   {/* Calgary-style Hex / Grid Tile Overlays inside Downtown */}
                   {sec.id === 'SEC-DOWNTOWN' && (
-                    <g opacity="0.7">
+                    <g opacity="0.6">
                       {[-20, 0, 20, 40].map((dx) =>
                         [-20, 0, 20, 40].map((dy) => (
                           <rect
@@ -398,23 +563,52 @@ export const GISMap: React.FC = () => {
                   )}
 
                   {/* Sector Title & Metrics Badge */}
-                  <g transform={`translate(${center.x - 55}, ${center.y - 18})`}>
-                    <rect
-                      width="110"
-                      height="36"
-                      rx="6"
-                      fill="#0F172A"
-                      stroke={isSelected ? '#38bdf8' : 'rgba(255,255,255,0.15)'}
-                      strokeWidth={isSelected ? 1.5 : 1}
-                      filter="drop-shadow(0 2px 6px rgba(0,0,0,0.6))"
-                    />
-                    <text x="8" y="14" fill="#F8FAFC" fontSize="10" fontWeight="600">
-                      {sec.name.split('/')[0].trim()}
-                    </text>
-                    <text x="8" y="28" fill="#94A3B8" fontSize="9" fontFamily="monospace">
-                      LST: <tspan fill={sec.heatRisk >= 75 ? '#F87171' : '#38BDF8'}>{sec.lst}°C</tspan> | R:{sec.riskScore}
-                    </text>
-                  </g>
+                  {showHistoricalComparison ? (
+                    <g transform={`translate(${center.x - 68}, ${center.y - 24})`}>
+                      <rect
+                        width="136"
+                        height="48"
+                        rx="7"
+                        fill="#0F172A"
+                        stroke={isSelected ? '#38bdf8' : eff.deltaRisk >= 15 ? '#EF4444' : 'rgba(255,255,255,0.2)'}
+                        strokeWidth={isSelected ? 2 : 1}
+                        filter="drop-shadow(0 4px 10px rgba(0,0,0,0.7))"
+                      />
+                      <text x="8" y="14" fill="#F8FAFC" fontSize="10" fontWeight="bold">
+                        {sec.name.split('/')[0].trim()}
+                      </text>
+                      <text x="8" y="28" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                        Risk: {eff.riskScore} <tspan fill="#64748B">({hist?.riskScore ?? eff.riskScore})</tspan>{' '}
+                        <tspan
+                          fill={eff.deltaRisk >= 15 ? '#F87171' : eff.deltaRisk >= 6 ? '#FBBF24' : '#38BDF8'}
+                          fontWeight="bold"
+                        >
+                          ▲ +{eff.deltaRisk}
+                        </tspan>
+                      </text>
+                      <text x="8" y="40" fill="#94A3B8" fontSize="8" fontFamily="monospace">
+                        LST: {eff.lst}°C <tspan fill={eff.deltaLst > 2 ? '#F87171' : '#38BDF8'}>(▲ +{eff.deltaLst}°C)</tspan>
+                      </text>
+                    </g>
+                  ) : (
+                    <g transform={`translate(${center.x - 55}, ${center.y - 18})`}>
+                      <rect
+                        width="110"
+                        height="36"
+                        rx="6"
+                        fill="#0F172A"
+                        stroke={isSelected ? '#38bdf8' : 'rgba(255,255,255,0.15)'}
+                        strokeWidth={isSelected ? 1.5 : 1}
+                        filter="drop-shadow(0 2px 6px rgba(0,0,0,0.6))"
+                      />
+                      <text x="8" y="14" fill="#F8FAFC" fontSize="10" fontWeight="600">
+                        {sec.name.split('/')[0].trim()}
+                      </text>
+                      <text x="8" y="28" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                        LST: <tspan fill={sec.heatRisk >= 75 ? '#F87171' : '#38BDF8'}>{sec.lst}°C</tspan> | R:{sec.riskScore}
+                      </text>
+                    </g>
+                  )}
                 </g>
               );
             })}
@@ -567,31 +761,149 @@ export const GISMap: React.FC = () => {
 
       {/* Map Legend (Bottom Left - Clean & Collapsible) */}
       <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-3 px-3 py-2 bg-slate-900/90 border border-slate-800 rounded-lg text-xs text-slate-300 backdrop-blur-md shadow-lg">
-        <span className="font-semibold text-white text-[11px]">GIS Legend:</span>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 border border-red-400"></span>
-          <span className="text-[11px]">Critical Heat/Flood</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/80 border border-amber-400"></span>
-          <span className="text-[11px]">Elevated</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
-          <span className="text-[11px]">Cooling Center</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-          <span className="text-[11px]">Emergency Shelter</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 text-red-400 font-bold">✕</span>
-          <span className="text-[11px]">Road Blocked</span>
-        </div>
+        {showHistoricalComparison ? (
+          <>
+            <div className="flex items-center gap-1.5 font-semibold text-amber-300 text-[11px]">
+              <History className="w-3.5 h-3.5 text-amber-400" />
+              <span>24h Trend Legend:</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-4 h-0.5 border-b-2 border-dashed border-cyan-400"></span>
+              <span className="text-[11px] text-cyan-300 font-mono">T-24h Baseline</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 border border-red-400"></span>
+              <span className="text-[11px]">Rapid Surge (≥ +15)</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/80 border border-amber-400"></span>
+              <span className="text-[11px]">Moderate (+6 to +14)</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-cyan-500/80 border border-cyan-400"></span>
+              <span className="text-[11px]">Stable (&lt; +6)</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="font-semibold text-white text-[11px]">GIS Legend:</span>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 border border-red-400"></span>
+              <span className="text-[11px]">Critical Heat/Flood</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/80 border border-amber-400"></span>
+              <span className="text-[11px]">Elevated</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+              <span className="text-[11px]">Cooling Center</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              <span className="text-[11px]">Emergency Shelter</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 text-red-400 font-bold">✕</span>
+              <span className="text-[11px]">Road Blocked</span>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Selected Entity Quick Action Bar (Bottom Right) */}
-      {(selectedSector || selectedFacility || selectedIncident) && (
+      {/* Historical Side-by-Side Comparative Audit Card (Bottom Right) */}
+      {showHistoricalComparison && selectedSector && selectedSector.historical24h && (
+        <div className="absolute bottom-3 right-3 z-30 max-w-sm w-full p-3.5 bg-slate-900/95 border border-amber-500/60 rounded-xl shadow-2xl backdrop-blur-xl animate-in slide-in-from-bottom-2 duration-200">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800 mb-2.5">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-amber-400" />
+              <div>
+                <h4 className="font-bold text-white text-xs">{selectedSector.name}</h4>
+                <p className="text-[10px] text-slate-400 font-mono">24-Hour Trend Progression Audit</p>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                selectedSector.riskScore - selectedSector.historical24h.riskScore >= 15
+                  ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+              }`}
+            >
+              ▲ +{selectedSector.riskScore - selectedSector.historical24h.riskScore} PTS
+            </span>
+          </div>
+
+          {/* Metric Comparison Table */}
+          <div className="space-y-1.5 text-xs mb-3 font-mono">
+            <div className="grid grid-cols-4 text-[10px] text-slate-400 uppercase pb-1 border-b border-slate-800/60">
+              <span>Metric</span>
+              <span className="text-right">T-24h</span>
+              <span className="text-right">Live</span>
+              <span className="text-right font-bold text-amber-400">Δ Surge</span>
+            </div>
+            <div className="grid grid-cols-4 items-center text-[11px]">
+              <span className="text-slate-300 font-sans">Risk Index</span>
+              <span className="text-right text-slate-400">{selectedSector.historical24h.riskScore}</span>
+              <span className="text-right text-white font-bold">{selectedSector.riskScore}</span>
+              <span className="text-right text-red-400 font-bold">
+                +{selectedSector.riskScore - selectedSector.historical24h.riskScore}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 items-center text-[11px]">
+              <span className="text-slate-300 font-sans">Heat Risk</span>
+              <span className="text-right text-slate-400">{selectedSector.historical24h.heatRisk}%</span>
+              <span className="text-right text-white font-bold">{selectedSector.heatRisk}%</span>
+              <span className="text-right text-red-400 font-bold">
+                +{selectedSector.heatRisk - selectedSector.historical24h.heatRisk}%
+              </span>
+            </div>
+            <div className="grid grid-cols-4 items-center text-[11px]">
+              <span className="text-slate-300 font-sans">LST Temp</span>
+              <span className="text-right text-slate-400">{selectedSector.historical24h.lst}°C</span>
+              <span className="text-right text-white font-bold">{selectedSector.lst}°C</span>
+              <span className="text-right text-amber-400 font-bold">
+                +{(selectedSector.lst - selectedSector.historical24h.lst).toFixed(1)}°C
+              </span>
+            </div>
+            <div className="grid grid-cols-4 items-center text-[11px]">
+              <span className="text-slate-300 font-sans">Flood Risk</span>
+              <span className="text-right text-slate-400">{selectedSector.historical24h.floodRisk}%</span>
+              <span className="text-right text-white font-bold">{selectedSector.floodRisk}%</span>
+              <span className="text-right text-cyan-400 font-bold">
+                +{selectedSector.floodRisk - selectedSector.historical24h.floodRisk}%
+              </span>
+            </div>
+          </div>
+
+          {/* Root Catalyst Narrative */}
+          <div className="p-2 bg-slate-950/70 border border-slate-800 rounded-lg text-[11px] text-slate-300 mb-3 leading-relaxed">
+            <span className="text-[10px] text-amber-400 font-mono font-semibold uppercase block mb-0.5">
+              Progression Catalyst:
+            </span>
+            <p className="font-sans text-slate-300">{selectedSector.historical24h.trendNote}</p>
+          </div>
+
+          {/* Quick Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsExplainModalOpen(true)}
+              className="flex-1 py-1.5 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-lg shadow-md transition-all flex items-center justify-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Explain 24h Escalation</span>
+            </button>
+            <button
+              onClick={() => setShowHistoricalComparison(false)}
+              className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs rounded-lg transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Selected Entity Quick Action Bar (Bottom Right - When Historical Comparison is not active) */}
+      {!showHistoricalComparison && (selectedSector || selectedFacility || selectedIncident) && (
         <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
           <button
             onClick={() => setIsExplainModalOpen(true)}

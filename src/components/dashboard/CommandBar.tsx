@@ -15,6 +15,10 @@ import {
   ExternalLink,
   CheckCircle2,
   X,
+  AlertOctagon,
+  Flame,
+  Droplets,
+  Warehouse,
 } from 'lucide-react';
 
 export const CommandBar: React.FC = () => {
@@ -30,6 +34,7 @@ export const CommandBar: React.FC = () => {
     acknowledgeNotification,
     searchQuery,
     setSearchQuery,
+    triggerAlertDrill,
     setIsExplainModalOpen,
     setIsTTSModalOpen,
     setIsNewIncidentModalOpen,
@@ -38,6 +43,7 @@ export const CommandBar: React.FC = () => {
   } = useApp();
 
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showDrillMenu, setShowDrillMenu] = useState(false);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const modes: EmergencyMode[] = ['Normal', 'Elevated', 'Disaster', 'Evacuation'];
@@ -132,6 +138,88 @@ export const CommandBar: React.FC = () => {
         >
           <span>+ Add Incident</span>
         </button>
+
+        {/* Simulate Threshold Breach Drill Menu */}
+        <div className="relative">
+          <button
+            onClick={() => setShowDrillMenu(!showDrillMenu)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition-all shadow-sm"
+            title="Simulate live threshold breach alert"
+          >
+            <AlertOctagon className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden md:inline">Simulate Breach</span>
+            <ChevronDown className="w-3 h-3 text-amber-400" />
+          </button>
+
+          {showDrillMenu && (
+            <div className="absolute right-0 mt-2 w-64 p-2 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-2 py-1 text-[10px] font-mono font-semibold uppercase text-slate-400 border-b border-slate-800 mb-1 flex items-center justify-between">
+                <span>Simulate Risk Breach</span>
+                <span className="text-[9px] text-amber-400">Tactical Drill</span>
+              </div>
+              <button
+                onClick={() => {
+                  triggerAlertDrill('heat');
+                  setShowDrillMenu(false);
+                }}
+                className="w-full text-left px-2.5 py-2 hover:bg-slate-800 rounded-lg text-xs text-white flex items-center gap-2.5 group transition-colors"
+              >
+                <div className="w-6 h-6 rounded bg-red-500/20 border border-red-500/30 flex items-center justify-center shrink-0">
+                  <Flame className="w-3.5 h-3.5 text-red-400 group-hover:scale-110 transition-transform" />
+                </div>
+                <div>
+                  <div className="font-semibold text-red-300">Heatwave Surge (94%)</div>
+                  <div className="text-[10px] text-slate-400 font-mono">Downtown Core · LST 38.6°C</div>
+                </div>
+              </button>
+              <button
+                onClick={() => {
+                  triggerAlertDrill('flood');
+                  setShowDrillMenu(false);
+                }}
+                className="w-full text-left px-2.5 py-2 hover:bg-slate-800 rounded-lg text-xs text-white flex items-center gap-2.5 group transition-colors"
+              >
+                <div className="w-6 h-6 rounded bg-blue-500/20 border border-blue-500/30 flex items-center justify-center shrink-0">
+                  <Droplets className="w-3.5 h-3.5 text-blue-400 group-hover:scale-110 transition-transform" />
+                </div>
+                <div>
+                  <div className="font-semibold text-blue-300">Flash Flood Surge (92%)</div>
+                  <div className="text-[10px] text-slate-400 font-mono">Riverbed Basin · Crest +1.8m</div>
+                </div>
+              </button>
+              <button
+                onClick={() => {
+                  triggerAlertDrill('water');
+                  setShowDrillMenu(false);
+                }}
+                className="w-full text-left px-2.5 py-2 hover:bg-slate-800 rounded-lg text-xs text-white flex items-center gap-2.5 group transition-colors"
+              >
+                <div className="w-6 h-6 rounded bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <Droplets className="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform" />
+                </div>
+                <div>
+                  <div className="font-semibold text-amber-300">Potable Water Deficit</div>
+                  <div className="text-[10px] text-slate-400 font-mono">East Slums · 26,000L Deficit</div>
+                </div>
+              </button>
+              <button
+                onClick={() => {
+                  triggerAlertDrill('capacity');
+                  setShowDrillMenu(false);
+                }}
+                className="w-full text-left px-2.5 py-2 hover:bg-slate-800 rounded-lg text-xs text-white flex items-center gap-2.5 group transition-colors"
+              >
+                <div className="w-6 h-6 rounded bg-purple-500/20 border border-purple-500/30 flex items-center justify-center shrink-0">
+                  <Warehouse className="w-3.5 h-3.5 text-purple-400 group-hover:scale-110 transition-transform" />
+                </div>
+                <div>
+                  <div className="font-semibold text-purple-300">Shelter Over-Capacity (96%)</div>
+                  <div className="text-[10px] text-slate-400 font-mono">Civic Arena · 2,400 / 2,500</div>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* AI Explain Modal Trigger */}
         <button

@@ -9,9 +9,12 @@ import {
   NotificationItem,
   SectorData,
   Theme,
+  ThresholdBreachAlert,
   WeatherData,
+  HistoricalComparisonMode,
 } from '../types';
 import { getTranslation } from '../utils/translations';
+import { alertService } from '../services/alertService';
 
 interface AppContextType {
   page: 'landing' | 'dashboard';
@@ -38,10 +41,20 @@ interface AppContextType {
   toggleTheme: () => void;
   is3DMode: boolean;
   setIs3DMode: (val: boolean) => void;
+  showHistoricalComparison: boolean;
+  setShowHistoricalComparison: (val: boolean) => void;
+  historicalComparisonMode: HistoricalComparisonMode;
+  setHistoricalComparisonMode: (mode: HistoricalComparisonMode) => void;
+  historicalTimelineHour: number;
+  setHistoricalTimelineHour: (hr: number) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   notifications: NotificationItem[];
   acknowledgeNotification: (id: string) => void;
+  currentBreachAlert: ThresholdBreachAlert | null;
+  setCurrentBreachAlert: (alert: ThresholdBreachAlert | null) => void;
+  dismissCurrentAlert: () => void;
+  triggerAlertDrill: (preset?: 'heat' | 'flood' | 'water' | 'capacity') => ThresholdBreachAlert;
   isExplainModalOpen: boolean;
   setIsExplainModalOpen: (open: boolean) => void;
   isTTSModalOpen: boolean;
@@ -75,12 +88,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [language, setLanguage] = useState<Language>('en');
   const [theme, setTheme] = useState<Theme>('dark');
   const [is3DMode, setIs3DMode] = useState<boolean>(false);
+  const [showHistoricalComparison, setShowHistoricalComparison] = useState<boolean>(false);
+  const [historicalComparisonMode, setHistoricalComparisonMode] = useState<HistoricalComparisonMode>('overlay');
+  const [historicalTimelineHour, setHistoricalTimelineHour] = useState<number>(-24);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [isExplainModalOpen, setIsExplainModalOpen] = useState(false);
   const [isTTSModalOpen, setIsTTSModalOpen] = useState(false);
   const [isNewIncidentModalOpen, setIsNewIncidentModalOpen] = useState(false);
   const [isEditFacilityModalOpen, setIsEditFacilityModalOpen] = useState(false);
+  const [currentBreachAlert, setCurrentBreachAlert] = useState<ThresholdBreachAlert | null>(null);
+
+  const dismissCurrentAlert = () => {
+    setCurrentBreachAlert(null);
+  };
+
+  const triggerAlertDrill = (preset?: 'heat' | 'flood' | 'water' | 'capacity') => {
+    return alertService.simulateBreach(preset);
+  };
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([
     {
@@ -178,6 +203,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const interval = setInterval(refreshData, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  // Listen to AlertService for threshold breach notifications
+  useEffect(() => {
+    const unsubscribe = alertService.subscribe((alert) => {
+      setCurrentBreachAlert(alert);
+      setNotifications((prev) => [
+        {
+          id: `NOTIF-${Date.now()}`,
+          title: alert.headline,
+          message: alert.narrative,
+          severity: alert.severity,
+          timestamp: 'Just now',
+          read: false,
+          sectorId: alert.sectorId,
+        },
+        ...prev,
+      ]);
+    });
+
+    alertService.startLiveStream(() => sectors, () => facilities, 25000);
+
+    return () => {
+      unsubscribe();
+      alertService.stopLiveStream();
+    };
+  }, [sectors, facilities]);
 
   const updateFacilityCapacity = async (id: string, occupancy: number, water: number, status?: Facility['status']) => {
     try {
@@ -277,10 +328,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleTheme,
         is3DMode,
         setIs3DMode,
+        showHistoricalComparison,
+        setShowHistoricalComparison,
+        historicalComparisonMode,
+        setHistoricalComparisonMode,
+        historicalTimelineHour,
+        setHistoricalTimelineHour,
         searchQuery,
         setSearchQuery,
         notifications,
         acknowledgeNotification,
+        currentBreachAlert,
+        setCurrentBreachAlert,
+        dismissCurrentAlert,
+        triggerAlertDrill,
         isExplainModalOpen,
         setIsExplainModalOpen,
         isTTSModalOpen,

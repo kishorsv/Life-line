@@ -39,6 +39,18 @@ export interface WeatherData {
   status: 'VERIFIED_LIVE' | 'DEGRADED_SIMULATION';
 }
 
+export type HistoricalComparisonMode = 'overlay' | 'delta' | 'baseline' | 'live';
+
+export interface HistoricalRiskSnapshot {
+  riskScore: number;
+  heatRisk: number;
+  floodRisk: number;
+  lst: number;
+  category: 'Critical' | 'Elevated' | 'Moderate' | 'Low';
+  trendNote: string;
+  riverLevelMeters?: number;
+}
+
 export interface SectorData {
   id: string;
   name: string;
@@ -61,6 +73,7 @@ export interface SectorData {
   polygon: [number, number][];
   activeIncidentsCount: number;
   keyDrivers: string[];
+  historical24h?: HistoricalRiskSnapshot;
 }
 
 export interface Facility {
@@ -141,8 +154,69 @@ export interface NotificationItem {
   id: string;
   title: string;
   message: string;
-  severity: 'CRITICAL' | 'ELEVATED' | 'INFO';
+  severity: 'CRITICAL' | 'ELEVATED' | 'WARNING' | 'INFO';
   timestamp: string;
   read: boolean;
   sectorId?: string;
 }
+
+export interface ThresholdBreachAlert {
+  id: string;
+  metric: 'HEAT_RISK' | 'FLOOD_RISK' | 'WATER_DEFICIT' | 'LST_TEMPERATURE' | 'SHELTER_CAPACITY';
+  metricLabel: string;
+  currentValue: number | string;
+  thresholdValue: number | string;
+  unit: string;
+  severity: 'CRITICAL' | 'ELEVATED' | 'WARNING';
+  sectorId: string;
+  sectorName: string;
+  headline: string;
+  narrative: string;
+  recommendedAction: string;
+  timestamp: string;
+  sourceSensor: string;
+}
+
+export type HeatmapVisualizationMode = 'composite' | 'incident-clusters' | 'vulnerability-metrics';
+export type HeatmapTimeRange = '24h' | '7d' | '30d';
+export type HeatmapCategoryFilter = 'ALL' | 'HEAT' | 'FLOOD' | 'INFRASTRUCTURE' | 'MEDICAL';
+
+export interface HistoricalIncidentCluster {
+  id: string;
+  name: string;
+  sectorId: string;
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  incidentCount24h: number;
+  incidentCount7d: number;
+  incidentCount30d: number;
+  densityCallsPerKm2: number;
+  primaryCategory: string;
+  severityRating: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW';
+  breakdown: { category: string; count: number; percentage: number }[];
+  // Population Vulnerability Metrics
+  sviScore: number; // Social Vulnerability Index (0.00 to 1.00)
+  totalPopulation: number;
+  vulnerablePopulation: number;
+  elderlyPercentage: number; // Age 65+
+  mobilityImpairedCount: number;
+  canopyDeficitPct: number; // 1 - NDVI equivalent %
+  buildingBlockCoveragePct: number;
+  shelterDeficitPct: number;
+  compositeVulnerabilityScore: number; // 0 - 100
+  historicalHotspotTrend: string;
+  tacticalIntervention: string;
+}
+
+export interface HistoricalDataPoint {
+  id: string;
+  lat: number;
+  lng: number;
+  weight: number; // 0.1 to 1.0
+  category: 'Heat Stroke / Medical' | 'Urban Flash Flood' | 'Power Grid Failure' | 'Water Main Rupture' | 'Elderly Distress';
+  timeframe: '24h' | '7d' | '30d';
+  title: string;
+}
+
+
