@@ -46,7 +46,7 @@ interface AppContextType {
   historicalComparisonMode: HistoricalComparisonMode;
   setHistoricalComparisonMode: (mode: HistoricalComparisonMode) => void;
   historicalTimelineHour: number;
-  setHistoricalTimelineHour: (hr: number) => void;
+  setHistoricalTimelineHour: React.Dispatch<React.SetStateAction<number>>;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   notifications: NotificationItem[];
