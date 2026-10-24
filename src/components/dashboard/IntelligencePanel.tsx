@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Radio,
 } from 'lucide-react';
+import { PredictiveRiskTrendChart } from './PredictiveRiskTrendChart';
 
 export const IntelligencePanel: React.FC = () => {
   const {
@@ -284,6 +285,9 @@ export const IntelligencePanel: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 24-Hour Projected Risk Evolution Line Graph (Recharts) */}
+      <PredictiveRiskTrendChart sector={sector} />
 
       {/* Environmental Signals (Inspired by Calgary UHI reference: LST, NDVI, NDBI, BBC) */}
       <div className="mb-4">
