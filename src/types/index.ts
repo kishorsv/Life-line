@@ -251,4 +251,35 @@ export interface AutoDispatchRecommendation {
   dispatchJustification: string;
 }
 
+export interface AutoDispatchAuditEntry {
+  id: string;
+  timestamp: string;
+  incidentId: string;
+  incidentCode: string;
+  incidentTitle: string;
+  category: Incident['category'];
+  severity: Incident['severity'];
+  assignedUnit: string;
+  originFacility: string;
+  facilityId: string;
+  distanceKm: number;
+  etaMinutes: number;
+  priorityScore: number;
+  solverStrategy: string;
+  aiReasoning: string;
+  rejectedAlternatives: {
+    facilityName: string;
+    distanceKm: number;
+    etaMinutes: number;
+    rejectionReason: string;
+  }[];
+  metricsEvaluated: {
+    severityMultiplier: number;
+    proximityScore: number;
+    specialtyMatch: boolean;
+    roadCondition: string;
+  };
+  operatorStatus: 'AUTO_APPROVED' | 'MANUAL_OVERRIDE' | 'EXECUTED';
+}
+
 

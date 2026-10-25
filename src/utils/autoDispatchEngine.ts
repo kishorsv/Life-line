@@ -1,4 +1,11 @@
-import { Facility, Incident, SectorData, AutoDispatchCandidate, AutoDispatchRecommendation } from '../types';
+import {
+  Facility,
+  Incident,
+  SectorData,
+  AutoDispatchCandidate,
+  AutoDispatchRecommendation,
+  AutoDispatchAuditEntry,
+} from '../types';
 
 /**
  * Calculates geodesic distance between two latitude/longitude points using Haversine formula (km).
@@ -321,3 +328,232 @@ export function computeAutoDispatchPlan(
   // Sort recommendations by priority score descending (most urgent CAD calls first)
   return recommendations.sort((a, b) => b.priorityScore - a.priorityScore);
 }
+
+/**
+ * Generates an audit record explaining the AI dispatch decision, trade-offs, and why alternatives were rejected.
+ */
+export function createAutoDispatchAuditEntry(
+  rec: AutoDispatchRecommendation,
+  chosenCandidate: AutoDispatchCandidate,
+  solverStrategy: string = 'Balanced (Severity × Proximity)',
+  operatorStatus: AutoDispatchAuditEntry['operatorStatus'] = 'EXECUTED'
+): AutoDispatchAuditEntry {
+  const isOverride = chosenCandidate.facilityId !== rec.selectedCandidate.facilityId;
+  const severityMultiplier =
+    rec.severity === 'CRITICAL' ? 4.0 : rec.severity === 'ELEVATED' ? 2.5 : rec.severity === 'MODERATE' ? 1.5 : 1.0;
+
+  // Build list of rejected alternatives with reasoning
+  const rejected = rec.alternativeCandidates
+    .filter((alt) => alt.facilityId !== chosenCandidate.facilityId)
+    .map((alt) => {
+      let reason = '';
+      const distDelta = (alt.distanceKm - chosenCandidate.distanceKm).toFixed(1);
+      const etaDelta = alt.etaMinutes - chosenCandidate.etaMinutes;
+
+      if (alt.etaMinutes > chosenCandidate.etaMinutes) {
+        reason = `Bypassed due to longer transit time (+${etaDelta} min ETA, +${distDelta} km further).`;
+      } else if (!alt.capabilityMatch && chosenCandidate.capabilityMatch) {
+        reason = `Bypassed due to capability deficit: lacked specialized ${rec.category} apparatus (${alt.assetType}) despite comparable transit time.`;
+      } else {
+        reason = `Ranked lower in multi-objective score (${alt.matchScore} vs ${chosenCandidate.matchScore}).`;
+      }
+
+      return {
+        facilityName: alt.facilityName,
+        distanceKm: alt.distanceKm,
+        etaMinutes: alt.etaMinutes,
+        rejectionReason: reason,
+      };
+    });
+
+  // If top candidate was overridden, add it to rejected list with explanation
+  if (isOverride) {
+    rejected.unshift({
+      facilityName: rec.selectedCandidate.facilityName,
+      distanceKm: rec.selectedCandidate.distanceKm,
+      etaMinutes: rec.selectedCandidate.etaMinutes,
+      rejectionReason: 'Operator manual override bypassed AI top recommendation in favor of selected station.',
+    });
+  }
+
+  // Construct comprehensive AI reasoning narrative
+  const aiReasoning = `Assigned ${chosenCandidate.assetUnitName} (${chosenCandidate.assetType}) staged from ${chosenCandidate.facilityName} (${chosenCandidate.distanceKm} km, ETA ~${chosenCandidate.etaMinutes} mins). Decision prioritized ${rec.severity} severity weighting (${severityMultiplier}x multiplier) and geodesic proximity. Asset qualification: ${chosenCandidate.notes}. Projected dispatch urgency score: ${rec.priorityScore}/100.`;
+
+  const now = new Date();
+  const timeString = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+
+  return {
+    id: `AUDIT-${Math.floor(1000 + Math.random() * 9000)}`,
+    timestamp: `Today at ${timeString}`,
+    incidentId: rec.incidentId,
+    incidentCode: rec.incidentCode,
+    incidentTitle: rec.incidentTitle,
+    category: rec.category,
+    severity: rec.severity,
+    assignedUnit: chosenCandidate.assetUnitName,
+    originFacility: chosenCandidate.facilityName,
+    facilityId: chosenCandidate.facilityId,
+    distanceKm: chosenCandidate.distanceKm,
+    etaMinutes: chosenCandidate.etaMinutes,
+    priorityScore: rec.priorityScore,
+    solverStrategy,
+    aiReasoning,
+    rejectedAlternatives: rejected,
+    metricsEvaluated: {
+      severityMultiplier,
+      proximityScore: chosenCandidate.matchScore,
+      specialtyMatch: chosenCandidate.capabilityMatch,
+      roadCondition: 'Evaluated against live sector traffic & flood closures',
+    },
+    operatorStatus,
+  };
+}
+
+export const INITIAL_AUDIT_TRAIL: AutoDispatchAuditEntry[] = [
+  {
+    id: 'AUDIT-8841',
+    timestamp: '12 mins ago (06:05)',
+    incidentId: 'INC-922',
+    incidentCode: 'INC-922d582f',
+    incidentTitle: 'Multiple Heat Exhaustion Cases at Public Transit Concourse',
+    category: 'Heat Stroke / Medical',
+    severity: 'CRITICAL',
+    assignedUnit: 'RESCUE-04 / Medic-02',
+    originFacility: 'South Glenmore Regional Medical & Surge Center',
+    facilityId: 'FAC-06',
+    distanceKm: 1.8,
+    etaMinutes: 3,
+    priorityScore: 98,
+    solverStrategy: 'Balanced (Severity × Proximity)',
+    aiReasoning: 'Selected ALS Paramedic Squad from South Glenmore Medical Hub (1.8 km, 3 min ETA). Incident involves 3 senior citizens collapsed in 38.6°C ambient heat. CRITICAL priority assigned 4.0x multiplier. Facility provides 18 dedicated emergency trauma doctors & cooling bays, outranking general shelters lacking dedicated triage gear.',
+    rejectedAlternatives: [
+      {
+        facilityName: 'Eau Claire Potable Water Distribution Depot',
+        distanceKm: 1.4,
+        etaMinutes: 4,
+        rejectionReason: 'Closer by 0.4 km, but disqualified for primary medical dispatch due to having only 1 basic responder without ALS life support apparatus.',
+      },
+      {
+        facilityName: 'Central Regional Emergency Shelter',
+        distanceKm: 3.2,
+        etaMinutes: 7,
+        rejectionReason: 'Exceeded 5-minute survival response threshold for severe heat syncope; South Glenmore was 4 minutes faster.',
+      },
+    ],
+    metricsEvaluated: {
+      severityMultiplier: 4.0,
+      proximityScore: 95,
+      specialtyMatch: true,
+      roadCondition: 'Downtown arterial corridor open; transit plaza access clear',
+    },
+    operatorStatus: 'AUTO_APPROVED',
+  },
+  {
+    id: 'AUDIT-8835',
+    timestamp: '24 mins ago (05:53)',
+    incidentId: 'INC-881',
+    incidentCode: 'INC-881c194a',
+    incidentTitle: 'River Embankment Breached — Underpass Submerged',
+    category: 'Urban Flash Flood',
+    severity: 'CRITICAL',
+    assignedUnit: 'HAZMAT-01 / Police Unit 14',
+    originFacility: 'East Calgary Logistics Hub & Emergency Depot',
+    facilityId: 'FAC-05',
+    distanceKm: 2.9,
+    etaMinutes: 6,
+    priorityScore: 94,
+    solverStrategy: 'Balanced (Severity × Proximity)',
+    aiReasoning: 'High-water extraction rig with submersible dewatering pumps dispatched from East Calgary Logistics Hub. Water depth under rail bridge measured 0.9m with two submerged vehicles. Dispatched HAZMAT-01 based on capability scoring for water-fording and perimeter containment.',
+    rejectedAlternatives: [
+      {
+        facilityName: 'Riverbed Community Pavilion',
+        distanceKm: 1.1,
+        etaMinutes: 18,
+        rejectionReason: 'Geographically closer (1.1 km) but direct bridge access blocked by severe road submersion (+14 min detour delay via 14th St NW).',
+      },
+      {
+        facilityName: 'Civic Cooling Center FAC-01',
+        distanceKm: 3.5,
+        etaMinutes: 9,
+        rejectionReason: 'Lacks heavy submersible pump and rapid hydraulic towing equipment.',
+      },
+    ],
+    metricsEvaluated: {
+      severityMultiplier: 4.0,
+      proximityScore: 88,
+      specialtyMatch: true,
+      roadCondition: 'Detour applied around Bow River Underpass; bridge barricaded',
+    },
+    operatorStatus: 'AUTO_APPROVED',
+  },
+  {
+    id: 'AUDIT-8820',
+    timestamp: '36 mins ago (05:41)',
+    incidentId: 'INC-740',
+    incidentCode: 'INC-740e8312',
+    incidentTitle: 'Substation Transformer Overheat & Feeder Trip',
+    category: 'Power Grid Failure',
+    severity: 'ELEVATED',
+    assignedUnit: 'Utility Mobile Gen Unit-2',
+    originFacility: 'East Calgary Logistics Hub & Emergency Depot',
+    facilityId: 'FAC-05',
+    distanceKm: 1.6,
+    etaMinutes: 5,
+    priorityScore: 78,
+    solverStrategy: 'Severity First (Critical Calls)',
+    aiReasoning: '150 kVA mobile diesel standby generator unit paired to restore HVAC chillers for 4 senior residential high-rises. FAC-05 maintains active auxiliary industrial generator trailers ready for immediate roadway transit.',
+    rejectedAlternatives: [
+      {
+        facilityName: 'Riverbed Community Pavilion (FAC-03)',
+        distanceKm: 2.8,
+        etaMinutes: 9,
+        rejectionReason: 'Primary generator offline due to substation trip; zero auxiliary units available.',
+      },
+      {
+        facilityName: 'West Highland Community Arena (FAC-07)',
+        distanceKm: 7.2,
+        etaMinutes: 16,
+        rejectionReason: 'Excessive transit distance across river corridor would delay senior cooling restoration past safe temperature envelope.',
+      },
+    ],
+    metricsEvaluated: {
+      severityMultiplier: 2.5,
+      proximityScore: 84,
+      specialtyMatch: true,
+      roadCondition: 'Industrial corridor fully open with clear trailer clearance',
+    },
+    operatorStatus: 'EXECUTED',
+  },
+  {
+    id: 'AUDIT-8809',
+    timestamp: '48 mins ago (05:29)',
+    incidentId: 'INC-612',
+    incidentCode: 'INC-612a994b',
+    incidentTitle: 'Potable Water Line Pressure Loss',
+    category: 'Water Main Rupture',
+    severity: 'MODERATE',
+    assignedUnit: 'TANKER-04 (10kL Potable Water)',
+    originFacility: 'Eau Claire Potable Water Distribution Depot',
+    facilityId: 'FAC-04',
+    distanceKm: 0.9,
+    etaMinutes: 3,
+    priorityScore: 68,
+    solverStrategy: 'Proximity First (Min ETA)',
+    aiReasoning: 'Eau Claire Potable Depot selected due to extreme proximity (0.9 km, 3 min ETA) and high bulk water reserve (18,000 L). Successfully replenished civic cooling center FAC-01 to prevent evacuation.',
+    rejectedAlternatives: [
+      {
+        facilityName: 'East Calgary Logistics Hub (FAC-05)',
+        distanceKm: 4.8,
+        etaMinutes: 11,
+        rejectionReason: 'Farther away; Eau Claire Depot held sufficient capacity to cover immediate 10,000L deficit.',
+      },
+    ],
+    metricsEvaluated: {
+      severityMultiplier: 1.5,
+      proximityScore: 98,
+      specialtyMatch: true,
+      roadCondition: 'Downtown grid green light corridor priority active',
+    },
+    operatorStatus: 'AUTO_APPROVED',
+  },
+];

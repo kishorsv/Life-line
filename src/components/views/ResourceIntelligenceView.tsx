@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Facility, ResourceOptimizationResult, Incident, AutoDispatchRecommendation } from '../../types';
+import { Facility, ResourceOptimizationResult, Incident, AutoDispatchRecommendation, AutoDispatchAuditEntry } from '../../types';
 import {
   Warehouse,
   Droplets,
@@ -28,8 +28,23 @@ import {
   Sliders,
   CheckCircle2,
   Info,
+  History,
+  FileText,
+  Cpu,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Scale,
+  ShieldAlert,
+  ExternalLink,
+  Filter,
 } from 'lucide-react';
-import { computeAutoDispatchPlan, TriageMode } from '../../utils/autoDispatchEngine';
+import {
+  computeAutoDispatchPlan,
+  TriageMode,
+  createAutoDispatchAuditEntry,
+  INITIAL_AUDIT_TRAIL,
+} from '../../utils/autoDispatchEngine';
 
 export const ResourceIntelligenceView: React.FC = () => {
   const {
@@ -44,8 +59,8 @@ export const ResourceIntelligenceView: React.FC = () => {
     updateIncidentState,
   } = useApp();
 
-  // Tab State: 'auto-dispatch' or 'facilities'
-  const [activeSubTab, setActiveSubTab] = useState<'auto-dispatch' | 'facilities'>('auto-dispatch');
+  // Tab State: 'auto-dispatch' | 'audit-trail' | 'facilities'
+  const [activeSubTab, setActiveSubTab] = useState<'auto-dispatch' | 'audit-trail' | 'facilities'>('auto-dispatch');
 
   // Facilities Table State
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -63,6 +78,14 @@ export const ResourceIntelligenceView: React.FC = () => {
 
   // Manual candidate overrides per incident: { [incidentId]: candidateIndex }
   const [candidateOverrides, setCandidateOverrides] = useState<Record<string, number>>({});
+
+  // Audit Trail State
+  const [auditTrail, setAuditTrail] = useState<AutoDispatchAuditEntry[]>(INITIAL_AUDIT_TRAIL);
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Set<string>>(new Set(['AUDIT-8841']));
+  const [auditSearch, setAuditSearch] = useState<string>('');
+  const [auditSeverityFilter, setAuditSeverityFilter] = useState<string>('ALL');
+  const [auditStatusFilter, setAuditStatusFilter] = useState<string>('ALL');
+  const [copiedAuditId, setCopiedAuditId] = useState<string | null>(null);
 
   // Compute Auto-Dispatch Recommendations using the proximity + severity algorithm
   const autoDispatchRecommendations = useMemo(() => {
@@ -92,6 +115,52 @@ export const ResourceIntelligenceView: React.FC = () => {
     (i) => i.status !== 'RESOLVED' && (i.status === 'NEW' || i.status === 'TRIAGED')
   ).length;
 
+  // Filtered Audit Trail
+  const filteredAuditTrail = useMemo(() => {
+    return auditTrail.filter((item) => {
+      const matchSeverity = auditSeverityFilter === 'ALL' || item.severity === auditSeverityFilter;
+      const matchStatus = auditStatusFilter === 'ALL' || item.operatorStatus === auditStatusFilter;
+      const q = auditSearch.toLowerCase();
+      const matchSearch =
+        !q ||
+        item.incidentId.toLowerCase().includes(q) ||
+        item.incidentCode.toLowerCase().includes(q) ||
+        item.incidentTitle.toLowerCase().includes(q) ||
+        item.assignedUnit.toLowerCase().includes(q) ||
+        item.originFacility.toLowerCase().includes(q) ||
+        item.aiReasoning.toLowerCase().includes(q);
+      return matchSeverity && matchStatus && matchSearch;
+    });
+  }, [auditTrail, auditSeverityFilter, auditStatusFilter, auditSearch]);
+
+  const toggleAuditExpanded = (id: string) => {
+    setExpandedAuditIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCopyAuditRecord = (item: AutoDispatchAuditEntry) => {
+    const recordText = JSON.stringify(item, null, 2);
+    navigator.clipboard?.writeText(recordText);
+    setCopiedAuditId(item.id);
+    setTimeout(() => setCopiedAuditId(null), 2500);
+  };
+
+  // Strategy Label helper
+  const getStrategyLabel = (mode: TriageMode) => {
+    switch (mode) {
+      case 'proximity':
+        return 'Proximity First (Min ETA)';
+      case 'severity':
+        return 'Severity First (Critical Calls)';
+      default:
+        return 'Balanced (Severity × Proximity)';
+    }
+  };
+
   // Execute single auto-dispatch
   const handleExecuteDispatch = async (rec: AutoDispatchRecommendation, candidateIdx: number = 0) => {
     const candidate = candidateIdx === 0 ? rec.selectedCandidate : rec.alternativeCandidates[candidateIdx - 1];
@@ -104,16 +173,26 @@ export const ResourceIntelligenceView: React.FC = () => {
       candidate.etaMinutes
     );
 
-    setBatchDispatchNotice(
-      `Dispatched ${candidate.assetUnitName} from ${candidate.facilityName} to ${rec.incidentTitle} (ETA: ${candidate.etaMinutes} mins)`
+    // Create & prepend new audit entry with full AI reasoning
+    const newAuditEntry = createAutoDispatchAuditEntry(
+      rec,
+      candidate,
+      getStrategyLabel(triageMode),
+      candidateIdx === 0 ? 'AUTO_APPROVED' : 'MANUAL_OVERRIDE'
     );
-    setTimeout(() => setBatchDispatchNotice(null), 5000);
+    setAuditTrail((prev) => [newAuditEntry, ...prev]);
+
+    setBatchDispatchNotice(
+      `Dispatched ${candidate.assetUnitName} from ${candidate.facilityName} to ${rec.incidentTitle} (ETA: ${candidate.etaMinutes} mins) — Decision logged to Audit Trail`
+    );
+    setTimeout(() => setBatchDispatchNotice(null), 6000);
   };
 
   // Execute batch auto-dispatch for all pending incidents
   const handleExecuteBatchDispatch = async () => {
     setIsSolvingDispatch(true);
     let dispatchedCount = 0;
+    const newAuditRecords: AutoDispatchAuditEntry[] = [];
 
     for (const rec of autoDispatchRecommendations) {
       if (rec.status !== 'DISPATCHED' && rec.status !== 'ON_SCENE') {
@@ -126,13 +205,25 @@ export const ResourceIntelligenceView: React.FC = () => {
             candidate.assetUnitName,
             candidate.etaMinutes
           );
+
+          const auditRecord = createAutoDispatchAuditEntry(
+            rec,
+            candidate,
+            getStrategyLabel(triageMode),
+            overrideIdx === 0 ? 'AUTO_APPROVED' : 'MANUAL_OVERRIDE'
+          );
+          newAuditRecords.push(auditRecord);
           dispatchedCount++;
         }
       }
     }
 
+    if (newAuditRecords.length > 0) {
+      setAuditTrail((prev) => [...newAuditRecords, ...prev]);
+    }
+
     setIsSolvingDispatch(false);
-    setBatchDispatchNotice(`Successfully auto-dispatched ${dispatchedCount} optimal asset units.`);
+    setBatchDispatchNotice(`Successfully auto-dispatched ${dispatchedCount} optimal asset units and recorded decisions in Audit Trail.`);
     setTimeout(() => setBatchDispatchNotice(null), 6000);
   };
 
@@ -184,7 +275,7 @@ export const ResourceIntelligenceView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Geodesic proximity solver, automated incident-to-fleet asset pairing, and municipal hub inventory.
+            Geodesic proximity solver, automated incident-to-fleet asset pairing, and auditable AI dispatch logs.
           </p>
         </div>
 
@@ -211,6 +302,27 @@ export const ResourceIntelligenceView: React.FC = () => {
                 {pendingIncidentsCount}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('audit-trail')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeSubTab === 'audit-trail'
+                ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Audit Trail & AI Reasoning</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'audit-trail'
+                  ? 'bg-slate-950 text-cyan-300'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              {auditTrail.length}
+            </span>
           </button>
 
           <button
@@ -244,7 +356,7 @@ export const ResourceIntelligenceView: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* AUTO-DISPATCH TAB CONTENT */}
+      {/* 1. AUTO-DISPATCH TAB CONTENT */}
       {/* ============================================================== */}
       {activeSubTab === 'auto-dispatch' && (
         <div className="flex flex-col gap-4">
@@ -297,14 +409,14 @@ export const ResourceIntelligenceView: React.FC = () => {
 
             <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Operational Origin Hubs</span>
-                <Warehouse className="w-4 h-4 text-blue-400" />
+                <span>Logged Audit Records</span>
+                <History className="w-4 h-4 text-blue-400" />
               </div>
               <div className="text-xl font-bold font-mono text-white mt-1">
-                {operationalCount} / {facilities.length}
+                {auditTrail.length} Logged
               </div>
               <div className="text-[11px] text-blue-400 font-mono mt-0.5">
-                Water & generator fleet ready
+                Verifiable reasoning & rejected alts
               </div>
             </div>
           </div>
@@ -360,12 +472,20 @@ export const ResourceIntelligenceView: React.FC = () => {
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
-                {includeAllIncidents ? 'Scope: All Active (7)' : 'Scope: Unassigned Only'}
+                {includeAllIncidents ? 'Scope: All Active' : 'Scope: Unassigned Only'}
               </button>
             </div>
 
             {/* Execution Buttons */}
             <div className="flex items-center gap-2 w-full lg:w-auto justify-end">
+              <button
+                onClick={() => setActiveSubTab('audit-trail')}
+                className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-medium rounded-lg border border-slate-700 transition-all"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>View Audit Trail ({auditTrail.length})</span>
+              </button>
+
               <button
                 onClick={handleExecuteBatchDispatch}
                 disabled={isSolvingDispatch || autoDispatchRecommendations.length === 0}
@@ -572,11 +692,383 @@ export const ResourceIntelligenceView: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Quick link banner to Audit Trail */}
+          <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-cyan-400" />
+              <div>
+                <span className="text-xs font-semibold text-white">Auditable Dispatch History</span>
+                <span className="text-xs text-slate-400 ml-2">
+                  {auditTrail.length} auto-dispatch decisions logged with full AI explanations and rejected candidate reasoning.
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveSubTab('audit-trail')}
+              className="flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300 px-3 py-1 hover:bg-slate-800 rounded transition-all"
+            >
+              <span>Open Audit Trail</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* FACILITIES INVENTORY & PRE-POSITIONING TAB */}
+      {/* 2. AUDIT TRAIL TAB CONTENT */}
+      {/* ============================================================== */}
+      {activeSubTab === 'audit-trail' && (
+        <div className="flex flex-col gap-4">
+          {/* Audit Metrics Strip */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Total Logged Decisions</span>
+                <FileText className="w-4 h-4 text-cyan-400" />
+              </div>
+              <div className="text-xl font-bold font-mono text-white mt-1">
+                {auditTrail.length}
+              </div>
+              <div className="text-[11px] text-cyan-400 font-mono mt-0.5">
+                Active Operational Shift
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>AI Auto-Approval Rate</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="text-xl font-bold font-mono text-emerald-400 mt-1">
+                {auditTrail.length > 0
+                  ? Math.round(
+                      (auditTrail.filter((a) => a.operatorStatus === 'AUTO_APPROVED').length /
+                        auditTrail.length) *
+                        100
+                    )
+                  : 100}
+                %
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                {auditTrail.filter((a) => a.operatorStatus === 'MANUAL_OVERRIDE').length} Manual Overrides
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Mean Decision Urgency</span>
+                <Scale className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="text-xl font-bold font-mono text-amber-400 mt-1">
+                {auditTrail.length > 0
+                  ? (
+                      auditTrail.reduce((sum, a) => sum + a.priorityScore, 0) / auditTrail.length
+                    ).toFixed(1)
+                  : '0.0'}{' '}
+                / 100
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">Multi-criteria urgency score</div>
+            </div>
+
+            <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>CAD Log State</span>
+                <ShieldCheck className="w-4 h-4 text-blue-400" />
+              </div>
+              <div className="text-xl font-bold font-mono text-blue-400 mt-1">
+                SYNCHRONIZED
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                Verifiable audit trail active
+              </div>
+            </div>
+          </div>
+
+          {/* Audit Search & Filter Bar */}
+          <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            {/* Search Box */}
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Search audit trail by incident ID, code, unit, hub, or AI logic..."
+                className="w-full pl-8 pr-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            {/* Severity Filter */}
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <span className="text-[11px] text-slate-400 font-mono uppercase mr-1">Severity:</span>
+              {['ALL', 'CRITICAL', 'ELEVATED', 'MODERATE'].map((sev) => (
+                <button
+                  key={sev}
+                  onClick={() => setAuditSeverityFilter(sev)}
+                  className={`px-2 py-1 rounded text-[11px] font-mono transition-all ${
+                    auditSeverityFilter === sev
+                      ? 'bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-transparent'
+                  }`}
+                >
+                  {sev}
+                </button>
+              ))}
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <span className="text-[11px] text-slate-400 font-mono uppercase mr-1">Status:</span>
+              {[
+                { id: 'ALL', label: 'All' },
+                { id: 'AUTO_APPROVED', label: 'Auto-Approved' },
+                { id: 'MANUAL_OVERRIDE', label: 'Override' },
+                { id: 'EXECUTED', label: 'Executed' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  onClick={() => setAuditStatusFilter(st.id)}
+                  className={`px-2 py-1 rounded text-[11px] font-mono transition-all ${
+                    auditStatusFilter === st.id
+                      ? 'bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-transparent'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Audit Records Feed */}
+          {filteredAuditTrail.length === 0 ? (
+            <div className="p-8 bg-[#090D16] border border-slate-800 rounded-xl text-center flex flex-col items-center justify-center">
+              <History className="w-8 h-8 text-slate-600 mb-2" />
+              <h4 className="text-sm font-bold text-white">No Matching Audit Records Found</h4>
+              <p className="text-xs text-slate-400 mt-1 max-w-md">
+                Try loosening your search terms or filter criteria. New auto-dispatch decisions will appear here in real time.
+              </p>
+              <button
+                onClick={() => {
+                  setAuditSearch('');
+                  setAuditSeverityFilter('ALL');
+                  setAuditStatusFilter('ALL');
+                }}
+                className="mt-3 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold rounded-lg border border-slate-700"
+              >
+                Reset Filters
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {filteredAuditTrail.map((audit) => {
+                const isExpanded = expandedAuditIds.has(audit.id);
+
+                return (
+                  <div
+                    key={audit.id}
+                    className="p-4 bg-[#090D16] border border-slate-800 hover:border-slate-700/80 rounded-xl flex flex-col transition-all"
+                  >
+                    {/* Header: Audit ID, Timestamp, Incident Tag, Severity & Status */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+                      <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
+                        <span className="font-bold text-cyan-400">{audit.id}</span>
+                        <span className="text-slate-500">·</span>
+                        <span className="text-slate-400">{audit.timestamp}</span>
+                        <span className="text-slate-500">·</span>
+                        <span className="font-semibold text-white">{audit.incidentId}</span>
+                        <span className="text-slate-500">({audit.incidentCode})</span>
+
+                        {/* Severity */}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            audit.severity === 'CRITICAL'
+                              ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                              : audit.severity === 'ELEVATED'
+                              ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                              : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                          }`}
+                        >
+                          {audit.severity}
+                        </span>
+
+                        {/* Operator Status */}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            audit.operatorStatus === 'AUTO_APPROVED'
+                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              : audit.operatorStatus === 'MANUAL_OVERRIDE'
+                              ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                              : 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30'
+                          }`}
+                        >
+                          {audit.operatorStatus.replace('_', ' ')}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono text-slate-400">
+                          Priority Score:{' '}
+                          <span
+                            className={
+                              audit.priorityScore >= 90
+                                ? 'text-red-400 font-bold'
+                                : audit.priorityScore >= 70
+                                ? 'text-amber-400 font-bold'
+                                : 'text-cyan-400 font-bold'
+                            }
+                          >
+                            {audit.priorityScore}/100
+                          </span>
+                        </span>
+
+                        <button
+                          onClick={() => handleCopyAuditRecord(audit)}
+                          className="text-slate-400 hover:text-cyan-300 p-1 hover:bg-slate-800 rounded transition-colors"
+                          title="Copy Full CAD Audit Record"
+                        >
+                          {copiedAuditId === audit.id ? (
+                            <span className="text-[10px] text-emerald-400 font-mono">Copied!</span>
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Incident Title & Allocation Summary */}
+                    <div className="py-2.5">
+                      <div className="flex items-start gap-2">
+                        <div className="mt-0.5">{getCategoryIcon(audit.category)}</div>
+                        <div className="flex-1">
+                          <h4 className="text-sm font-bold text-white leading-tight">
+                            {audit.incidentTitle}
+                          </h4>
+                          <div className="text-xs text-slate-400 font-mono mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span>Assigned Unit: <strong className="text-white">{audit.assignedUnit}</strong></span>
+                            <span>·</span>
+                            <span>Origin Hub: <strong className="text-slate-200">{audit.originFacility}</strong></span>
+                            <span>·</span>
+                            <span>Transit: <strong className="text-emerald-400">{audit.distanceKm} km (~{audit.etaMinutes} mins ETA)</strong></span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* AI Reasoning Callout Box */}
+                    <div className="p-3 bg-slate-900/90 border border-cyan-500/30 rounded-lg mb-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300 mb-1">
+                        <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>AI Decision Reasoning & Multi-Objective Logic:</span>
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed font-sans">
+                        {audit.aiReasoning}
+                      </p>
+                    </div>
+
+                    {/* Expandable Technical Deep-Dive: Scoring Breakdown & Alternatives Rejected */}
+                    {isExpanded && (
+                      <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-lg mb-2 flex flex-col gap-3 animate-fade-in text-xs">
+                        {/* Numerical Metrics Evaluated */}
+                        <div>
+                          <div className="text-[10px] font-mono uppercase text-slate-400 font-bold mb-1.5 flex items-center gap-1.5">
+                            <Scale className="w-3 h-3 text-cyan-400" />
+                            <span>Evaluation Metrics & Solver Weights</span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                            <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+                              <span className="text-slate-400 block text-[10px]">Severity Multiplier</span>
+                              <span className="text-white font-bold">{audit.metricsEvaluated.severityMultiplier}x Multiplier</span>
+                            </div>
+                            <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+                              <span className="text-slate-400 block text-[10px]">Proximity Score</span>
+                              <span className="text-cyan-300 font-bold">{audit.metricsEvaluated.proximityScore} / 100</span>
+                            </div>
+                            <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+                              <span className="text-slate-400 block text-[10px]">Specialty Apparatus</span>
+                              <span className="text-emerald-400 font-bold">
+                                {audit.metricsEvaluated.specialtyMatch ? 'Verified Fit' : 'General Reserve'}
+                              </span>
+                            </div>
+                            <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+                              <span className="text-slate-400 block text-[10px]">Roadway Condition</span>
+                              <span className="text-amber-300 font-bold">Monitored</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Rejected Alternatives Section */}
+                        {audit.rejectedAlternatives.length > 0 && (
+                          <div>
+                            <div className="text-[10px] font-mono uppercase text-slate-400 font-bold mb-1.5 flex items-center gap-1.5">
+                              <ShieldAlert className="w-3 h-3 text-amber-400" />
+                              <span>Alternative Candidate Hubs Evaluated & Bypassed:</span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                              {audit.rejectedAlternatives.map((alt, altIdx) => (
+                                <div
+                                  key={altIdx}
+                                  className="p-2 bg-slate-900/60 rounded border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px]"
+                                >
+                                  <div>
+                                    <strong className="text-white">{alt.facilityName}</strong>
+                                    <span className="text-slate-400 ml-2 font-mono">
+                                      ({alt.distanceKm} km · ~{alt.etaMinutes} mins)
+                                    </span>
+                                  </div>
+                                  <div className="text-slate-300 font-sans italic text-right sm:max-w-md">
+                                    {alt.rejectionReason}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Card Footer: Expand/Collapse & Locate Link */}
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        onClick={() => toggleAuditExpanded(audit.id)}
+                        className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 font-medium transition-colors"
+                      >
+                        {isExpanded ? (
+                          <>
+                            <ChevronUp className="w-3.5 h-3.5" />
+                            <span>Hide Technical Solver Breakdown</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                            <span>Inspect Technical Scoring & Alternative Rejections</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          const target = incidents.find((i) => i.id === audit.incidentId);
+                          if (target) setSelectedIncident(target);
+                          setActiveTab('live-map');
+                        }}
+                        className="flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>Locate on Map</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* 3. FACILITIES INVENTORY & PRE-POSITIONING TAB */}
       {/* ============================================================== */}
       {activeSubTab === 'facilities' && (
         <div className="flex flex-col gap-4">
