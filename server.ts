@@ -878,6 +878,139 @@ app.post('/api/allocations/optimize', (req: Request, res: Response) => {
   });
 });
 
+// 7b. Real-Time CAD Incident Auto-Dispatch Optimizer
+app.post('/api/dispatch/auto-suggest', (req: Request, res: Response) => {
+  const { triageMode = 'balanced', maxRadiusKm = 25, includeAll = false } = req.body;
+
+  const targetIncidents = incidents.filter((i) => {
+    if (i.status === 'RESOLVED') return false;
+    if (!includeAll && i.status !== 'NEW' && i.status !== 'TRIAGED') return false;
+    return true;
+  });
+
+  const severityWeights: Record<string, number> = {
+    CRITICAL: 4.0,
+    ELEVATED: 2.5,
+    MODERATE: 1.5,
+    LOW: 1.0,
+  };
+
+  const calculateDist = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
+  };
+
+  const suggestions = targetIncidents.map((inc) => {
+    const sWeight = severityWeights[inc.severity] || 1.5;
+    const scoredFacilities = facilities
+      .filter((f) => f.status !== 'Temporarily Closed')
+      .map((fac) => {
+        const distKm = calculateDist(inc.lat, inc.lng, fac.lat, fac.lng);
+        const eta = Math.max(2, Math.round(2.5 + (distKm / 32) * 60));
+        let assetName = 'Rapid First Response Crew';
+        let isSpecialty = false;
+
+        if (inc.category === 'Heat Stroke / Medical') {
+          assetName = fac.medicalStaffCount >= 5 ? `MEDIC-${fac.id.replace('FAC-', '')} (ALS Paramedic)` : `BLS-${fac.id.replace('FAC-', '')} Triage Team`;
+          isSpecialty = fac.medicalStaffCount > 0;
+        } else if (inc.category === 'Water Main Rupture') {
+          assetName = `TANKER-${fac.id.replace('FAC-', '')} (10,000L Potable)`;
+          isSpecialty = fac.waterSupplyLiters >= 8000;
+        } else if (inc.category === 'Power Grid Failure') {
+          assetName = `GEN-${fac.id.replace('FAC-', '')} (150kVA Mobile Generator)`;
+          isSpecialty = fac.generatorOnline;
+        } else if (inc.category === 'Urban Flash Flood') {
+          assetName = `HAZMAT-${fac.id.replace('FAC-', '')} (High-Water Extraction)`;
+          isSpecialty = fac.type === 'Emergency Shelter' || fac.id === 'FAC-05';
+        } else {
+          assetName = `TACTICAL-${fac.id.replace('FAC-', '')} Response Unit`;
+          isSpecialty = true;
+        }
+
+        const proxScore = 100 / (1 + distKm * 0.45);
+        const capScore = isSpecialty ? 100 : 40;
+        const score = Math.round(sWeight * 20 + proxScore * 0.45 + capScore * 0.35 - eta);
+
+        return {
+          facilityId: fac.id,
+          facilityName: fac.name,
+          assetUnitName: assetName,
+          distanceKm: distKm,
+          etaMinutes: eta,
+          matchScore: score,
+          isSpecialty,
+        };
+      })
+      .filter((c) => c.distanceKm <= maxRadiusKm)
+      .sort((a, b) => b.matchScore - a.matchScore);
+
+    const optimal = scoredFacilities[0] || {
+      facilityId: 'FAC-01',
+      facilityName: 'Central Reserve',
+      assetUnitName: 'GEN-RESCUE-01',
+      distanceKm: 3.5,
+      etaMinutes: 9,
+      matchScore: 60,
+      isSpecialty: true,
+    };
+
+    return {
+      incidentId: inc.id,
+      incidentCode: inc.code,
+      incidentTitle: inc.title,
+      category: inc.category,
+      severity: inc.severity,
+      address: inc.address,
+      sectorId: inc.sectorId,
+      status: inc.status,
+      assignedUnit: inc.assignedUnit,
+      priorityScore: Math.round(sWeight * 25 + optimal.matchScore * 0.5),
+      recommendedUnit: optimal.assetUnitName,
+      originFacility: optimal.facilityName,
+      distanceKm: optimal.distanceKm,
+      etaMinutes: optimal.etaMinutes,
+      alternatives: scoredFacilities.slice(1, 3),
+    };
+  });
+
+  suggestions.sort((a, b) => b.priorityScore - a.priorityScore);
+
+  res.json({
+    status: 'OPTIMAL_DISPATCH_CALCULATED',
+    totalRecommendations: suggestions.length,
+    meanEtaMinutes: suggestions.length ? Number((suggestions.reduce((s, x) => s + x.etaMinutes, 0) / suggestions.length).toFixed(1)) : 0,
+    suggestions,
+    calculatedAt: new Date().toISOString(),
+  });
+});
+
+app.post('/api/dispatch/batch-dispatch', (req: Request, res: Response) => {
+  const { dispatches = [] } = req.body;
+  const dispatchedResults = [];
+
+  for (const item of dispatches) {
+    const inc = incidents.find((i) => i.id === item.incidentId);
+    if (inc) {
+      inc.status = 'DISPATCHED';
+      inc.assignedUnit = item.unitName || inc.assignedUnit || 'AUTO-DISPATCHED-UNIT';
+      inc.etaMinutes = item.etaMinutes !== undefined ? item.etaMinutes : 6;
+      inc.timeline.unshift({
+        time: 'Just now',
+        action: `Auto-dispatched ${inc.assignedUnit} from ${item.originFacility || 'Nearest Operational Hub'} (ETA ~${inc.etaMinutes} mins)`,
+        actor: 'LIFE-LINE Auto-Dispatch Optimizer',
+      });
+      dispatchedResults.push(inc);
+    }
+  }
+
+  res.json({ success: true, count: dispatchedResults.length, dispatched: dispatchedResults });
+});
+
 // 8. Multi-Hazard What-If Scenario Simulator
 app.post('/api/simulate', (req: Request, res: Response) => {
   const {

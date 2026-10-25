@@ -219,4 +219,36 @@ export interface HistoricalDataPoint {
   title: string;
 }
 
+export interface AutoDispatchCandidate {
+  facilityId: string;
+  facilityName: string;
+  facilityType: Facility['type'] | string;
+  assetType: string;
+  assetUnitName: string;
+  distanceKm: number;
+  etaMinutes: number;
+  matchScore: number;
+  capabilityMatch: boolean;
+  notes: string;
+}
+
+export interface AutoDispatchRecommendation {
+  incidentId: string;
+  incidentCode: string;
+  incidentTitle: string;
+  category: Incident['category'];
+  severity: Incident['severity'];
+  address: string;
+  sectorId: string;
+  lat: number;
+  lng: number;
+  status: Incident['status'];
+  currentAssignedUnit?: string;
+  priorityScore: number;
+  recommendedAsset: string;
+  selectedCandidate: AutoDispatchCandidate;
+  alternativeCandidates: AutoDispatchCandidate[];
+  dispatchJustification: string;
+}
+
 
