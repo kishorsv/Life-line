@@ -28,22 +28,25 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Zap,
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  Copy,
+  Check,
+  X,
+  FileText,
+  Sliders,
 } from 'lucide-react';
+import {
+  buildDemandProjectionReportJson,
+  buildDemandProjectionReportCsv,
+  downloadFileBlob,
+  ReportHourlyPoint,
+  ReportParameters,
+} from '../../utils/demandReportExport';
 
 export type ForecastMetricType = 'composite' | 'water' | 'shelter' | 'fleet';
 export type ForecastScenario = 'nominal' | 'extreme_heat' | 'mitigated';
-
-interface HourlyForecastPoint {
-  hourOffset: number;
-  timeLabel: string;
-  clockTime: string;
-  predictedDemand: number;
-  availableAssets: number;
-  deficitOrSurplus: number;
-  unitLabel: string;
-  demandDrivers: string;
-  advisory: string;
-}
 
 interface ResourceDemandForecastChartProps {
   selectedSectorId?: string;
@@ -59,6 +62,12 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
   const [activeMetric, setActiveMetric] = useState<ForecastMetricType>('composite');
   const [activeSectorId, setActiveSectorId] = useState<string>(selectedSectorId);
   const [scenario, setScenario] = useState<ForecastScenario>('nominal');
+
+  // Export State
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportPreviewFormat, setExportPreviewFormat] = useState<'json' | 'csv'>('json');
+  const [exportToastNotice, setExportToastNotice] = useState<string | null>(null);
+  const [hasCopied, setHasCopied] = useState(false);
 
   // Sync prop changes
   React.useEffect(() => {
@@ -86,7 +95,7 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
   const currentTotalFleetUnits = 24; // Municipal deployable emergency units
 
   // Generate 24-hour forecasted projection based on live weather, sector vulnerabilities, and daytime thermal curve
-  const forecastData: HourlyForecastPoint[] = useMemo(() => {
+  const forecastData: ReportHourlyPoint[] = useMemo(() => {
     const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
     const now = new Date();
 
@@ -248,10 +257,79 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
   const hasDeficit = maxDeficitPoint.deficitOrSurplus < 0;
 
+  // Build report parameters
+  const reportParameters: ReportParameters = useMemo(() => {
+    const secName =
+      activeSectorId === 'ALL'
+        ? 'Citywide Metro Network'
+        : sectors.find((s) => s.id === activeSectorId)?.name || activeSectorId;
+
+    const metricLabels: Record<ForecastMetricType, string> = {
+      composite: 'Composite Resource Strain Index (0-100)',
+      water: 'Potable Drinking Water Demand vs. Reserves (kL)',
+      shelter: 'Evacuee Shelter & Cooling Beds Capacity',
+      fleet: 'Emergency Response Fleet Deployable Units',
+    };
+
+    const scenarioLabels: Record<ForecastScenario, string> = {
+      nominal: 'Nominal Baseline Forecast',
+      extreme_heat: 'Extreme Heatwave Surge (+4°C LST)',
+      mitigated: 'Post-Prepositioning Mitigated Buffer',
+    };
+
+    return {
+      sectorId: activeSectorId,
+      sectorName: secName,
+      metric: activeMetric,
+      metricLabel: metricLabels[activeMetric],
+      scenario,
+      scenarioLabel: scenarioLabels[scenario],
+    };
+  }, [activeSectorId, activeMetric, scenario, sectors]);
+
+  // Generated JSON and CSV strings for export
+  const reportJsonString = useMemo(() => {
+    const reportObj = buildDemandProjectionReportJson(
+      reportParameters,
+      forecastData,
+      sectors,
+      facilities
+    );
+    return JSON.stringify(reportObj, null, 2);
+  }, [reportParameters, forecastData, sectors, facilities]);
+
+  const reportCsvString = useMemo(() => {
+    return buildDemandProjectionReportCsv(reportParameters, forecastData, sectors);
+  }, [reportParameters, forecastData, sectors]);
+
+  // Export handlers
+  const handleExportJson = () => {
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `lifeline-demand-forecast-${activeSectorId.toLowerCase()}-${activeMetric}-${dateStr}.json`;
+    downloadFileBlob(reportJsonString, filename, 'application/json');
+    setExportToastNotice(`Exported structured JSON report: ${filename}`);
+    setTimeout(() => setExportToastNotice(null), 5000);
+  };
+
+  const handleExportCsv = () => {
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `lifeline-demand-forecast-${activeSectorId.toLowerCase()}-${activeMetric}-${dateStr}.csv`;
+    downloadFileBlob(reportCsvString, filename, 'text/csv');
+    setExportToastNotice(`Exported tabular CSV report: ${filename}`);
+    setTimeout(() => setExportToastNotice(null), 5000);
+  };
+
+  const handleCopyReport = () => {
+    const content = exportPreviewFormat === 'json' ? reportJsonString : reportCsvString;
+    navigator.clipboard?.writeText(content);
+    setHasCopied(true);
+    setTimeout(() => setHasCopied(false), 2500);
+  };
+
   // Custom Recharts Tooltip
   const CustomForecastTooltip = ({ active, payload }: any) => {
     if (!active || !payload || !payload.length) return null;
-    const data: HourlyForecastPoint = payload[0].payload;
+    const data = payload[0].payload as ReportHourlyPoint;
     const isDeficit = data.deficitOrSurplus < 0;
 
     return (
@@ -319,7 +397,23 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
   };
 
   return (
-    <div className="bg-[#090D16] border border-slate-800 rounded-xl p-4 flex flex-col gap-4 text-slate-100 shadow-xl">
+    <div className="bg-[#090D16] border border-slate-800 rounded-xl p-4 flex flex-col gap-4 text-slate-100 shadow-xl relative">
+      {/* Toast Notice for Export */}
+      {exportToastNotice && (
+        <div className="p-3 bg-cyan-950/90 border border-cyan-500/50 rounded-xl text-xs text-cyan-200 flex items-center justify-between shadow-xl animate-fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+            <span className="font-mono">{exportToastNotice}</span>
+          </div>
+          <button
+            onClick={() => setExportToastNotice(null)}
+            className="text-slate-400 hover:text-white text-xs px-2 py-0.5"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Top Header & Selector Strip */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-800">
         <div>
@@ -334,55 +428,92 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
           </p>
         </div>
 
-        {/* Metric Selector Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg p-1">
-          <button
-            onClick={() => setActiveMetric('composite')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-              activeMetric === 'composite'
-                ? 'bg-cyan-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>Composite Strain</span>
-          </button>
+        {/* Action & Metric Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Metric Selector Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg p-1">
+            <button
+              onClick={() => setActiveMetric('composite')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                activeMetric === 'composite'
+                  ? 'bg-cyan-500 text-slate-950 font-bold shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Composite Strain</span>
+            </button>
 
-          <button
-            onClick={() => setActiveMetric('water')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-              activeMetric === 'water'
-                ? 'bg-blue-500 text-white font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Droplets className="w-3.5 h-3.5" />
-            <span>Potable Water</span>
-          </button>
+            <button
+              onClick={() => setActiveMetric('water')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                activeMetric === 'water'
+                  ? 'bg-blue-500 text-white font-bold shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Droplets className="w-3.5 h-3.5" />
+              <span>Potable Water</span>
+            </button>
 
-          <button
-            onClick={() => setActiveMetric('shelter')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-              activeMetric === 'shelter'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Shelter Beds</span>
-          </button>
+            <button
+              onClick={() => setActiveMetric('shelter')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                activeMetric === 'shelter'
+                  ? 'bg-emerald-500 text-slate-950 font-bold shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Shelter Beds</span>
+            </button>
 
-          <button
-            onClick={() => setActiveMetric('fleet')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-              activeMetric === 'fleet'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Fleet Units</span>
-          </button>
+            <button
+              onClick={() => setActiveMetric('fleet')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                activeMetric === 'fleet'
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>Fleet Units</span>
+            </button>
+          </div>
+
+          {/* Export Report Actions Dropdown/Group */}
+          <div className="inline-flex bg-slate-900 border border-slate-800 rounded-lg p-1 items-center gap-1">
+            <button
+              onClick={handleExportJson}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:text-white hover:bg-slate-800 rounded transition-colors"
+              title="Export report as structured JSON file"
+            >
+              <FileJson className="w-3.5 h-3.5 text-cyan-400" />
+              <span>JSON</span>
+            </button>
+
+            <span className="text-slate-700">|</span>
+
+            <button
+              onClick={handleExportCsv}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:text-white hover:bg-slate-800 rounded transition-colors"
+              title="Export report as tabular CSV spreadsheet"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+              <span>CSV</span>
+            </button>
+
+            <span className="text-slate-700">|</span>
+
+            <button
+              onClick={() => setIsExportModalOpen(true)}
+              className="flex items-center gap-1 px-2 py-1 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded transition-colors"
+              title="Preview & Documentation Export Console"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-400" />
+              <span>Preview</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -615,6 +746,127 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
           )}
         </div>
       </div>
+
+      {/* ============================================================== */}
+      {/* EXPORT REPORT PREVIEW MODAL */}
+      {/* ============================================================== */}
+      {isExportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-[#0c121e] border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-cyan-400" />
+                  <h3 className="font-bold text-white text-base">
+                    Export 24-Hour Resource Demand Projection Report
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Download or copy structured report artifacts for CAD records, municipal briefing, and inter-agency documentation.
+                </p>
+              </div>
+
+              <button
+                onClick={() => setIsExportModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Sub-Header & Format Selector */}
+            <div className="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400 font-mono">Format:</span>
+                <div className="inline-flex bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs font-mono">
+                  <button
+                    onClick={() => setExportPreviewFormat('json')}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded transition-all ${
+                      exportPreviewFormat === 'json'
+                        ? 'bg-cyan-500 text-slate-950 font-bold shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <FileJson className="w-3.5 h-3.5" />
+                    <span>Structured JSON</span>
+                  </button>
+                  <button
+                    onClick={() => setExportPreviewFormat('csv')}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded transition-all ${
+                      exportPreviewFormat === 'csv'
+                        ? 'bg-emerald-500 text-slate-950 font-bold shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>CSV Spreadsheet</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Metadata Highlights */}
+              <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                <span>Scope: <strong className="text-white">{reportParameters.sectorName}</strong></span>
+                <span>·</span>
+                <span>Metric: <strong className="text-cyan-300">{reportParameters.metric.toUpperCase()}</strong></span>
+                <span>·</span>
+                <span>Scenario: <strong className="text-amber-300">{scenario}</strong></span>
+              </div>
+            </div>
+
+            {/* Code / Content Preview Area */}
+            <div className="flex-1 overflow-y-auto p-4 bg-[#070a10] font-mono text-xs leading-relaxed">
+              <pre className="text-slate-300 whitespace-pre-wrap select-all">
+                {exportPreviewFormat === 'json' ? reportJsonString : reportCsvString}
+              </pre>
+            </div>
+
+            {/* Modal Actions Footer */}
+            <div className="p-4 border-t border-slate-800 bg-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <span>Compatible with CAD Dispatch, GIS layers, and Excel/Sheets.</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleCopyReport}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold border border-slate-700 transition-all"
+                >
+                  {hasCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copied to Clipboard!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Copy Full Content</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  onClick={handleExportJson}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-cyan-600/20 transition-all"
+                >
+                  <FileJson className="w-3.5 h-3.5" />
+                  <span>Download .JSON</span>
+                </button>
+
+                <button
+                  onClick={handleExportCsv}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-emerald-600/20 transition-all"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Download .CSV</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
