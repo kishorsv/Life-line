@@ -38,6 +38,8 @@ import {
   ShieldAlert,
   ExternalLink,
   Filter,
+  BarChart3,
+  Layers,
 } from 'lucide-react';
 import {
   computeAutoDispatchPlan,
@@ -45,6 +47,7 @@ import {
   createAutoDispatchAuditEntry,
   INITIAL_AUDIT_TRAIL,
 } from '../../utils/autoDispatchEngine';
+import { ResourceDemandForecastChart } from './ResourceDemandForecastChart';
 
 export const ResourceIntelligenceView: React.FC = () => {
   const {
@@ -59,8 +62,8 @@ export const ResourceIntelligenceView: React.FC = () => {
     updateIncidentState,
   } = useApp();
 
-  // Tab State: 'auto-dispatch' | 'audit-trail' | 'facilities'
-  const [activeSubTab, setActiveSubTab] = useState<'auto-dispatch' | 'audit-trail' | 'facilities'>('auto-dispatch');
+  // Tab State: 'auto-dispatch' | 'forecast' | 'audit-trail' | 'facilities'
+  const [activeSubTab, setActiveSubTab] = useState<'auto-dispatch' | 'forecast' | 'audit-trail' | 'facilities'>('auto-dispatch');
 
   // Facilities Table State
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -275,15 +278,15 @@ export const ResourceIntelligenceView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Geodesic proximity solver, automated incident-to-fleet asset pairing, and auditable AI dispatch logs.
+            Geodesic proximity solver, 24h predictive demand vs. asset trends, and auditable AI dispatch logs.
           </p>
         </div>
 
         {/* Sub-Tab Navigation Bar */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-xl">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-xl overflow-x-auto max-w-full">
           <button
             onClick={() => setActiveSubTab('auto-dispatch')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
               activeSubTab === 'auto-dispatch'
                 ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -305,8 +308,20 @@ export const ResourceIntelligenceView: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveSubTab('forecast')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+              activeSubTab === 'forecast'
+                ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>24h Demand vs. Assets</span>
+          </button>
+
+          <button
             onClick={() => setActiveSubTab('audit-trail')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
               activeSubTab === 'audit-trail'
                 ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -327,7 +342,7 @@ export const ResourceIntelligenceView: React.FC = () => {
 
           <button
             onClick={() => setActiveSubTab('facilities')}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
               activeSubTab === 'facilities'
                 ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -419,6 +434,33 @@ export const ResourceIntelligenceView: React.FC = () => {
                 Verifiable reasoning & rejected alts
               </div>
             </div>
+          </div>
+
+          {/* Mini-Banner linking to 24h Demand Trend Forecast */}
+          <div className="p-3 bg-gradient-to-r from-slate-900 via-slate-900 to-cyan-950/40 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-white flex items-center gap-2">
+                  <span>24-Hour Projected Resource Strain Trendline</span>
+                  <span className="px-1.5 py-0.2 bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded text-[10px] font-mono">
+                    Peak Deficit: +6h
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Predicted demand exceeds local available assets between 16:00 and 21:00. Pre-positioning advised before evening rush.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveSubTab('forecast')}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold rounded-lg border border-slate-700 whitespace-nowrap transition-all"
+            >
+              <span>Inspect 24h Trend Chart</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           {/* Algorithm Controls & Configuration Deck */}
@@ -716,7 +758,104 @@ export const ResourceIntelligenceView: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* 2. AUDIT TRAIL TAB CONTENT */}
+      {/* 2. 24H PREDICTIVE DEMAND VS ASSET FORECAST TAB (RECHARTS) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'forecast' && (
+        <div className="flex flex-col gap-4">
+          {/* Main Recharts Trend Line Graph */}
+          <ResourceDemandForecastChart />
+
+          {/* Sector Deficit & Resource Mitigation Matrix */}
+          <div className="p-4 bg-[#090D16] border border-slate-800 rounded-xl flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+              <div>
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-cyan-400" />
+                  <span>Sector Resource Balance & Vulnerability Deficit Matrix</span>
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Projections cross-referenced with building density (BBC), surface temperature (LST), and vulnerable senior population.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setActiveSubTab('facilities');
+                    handleRunOptimization();
+                  }}
+                  className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-lg shadow transition-all flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Run Simplex Rebalancing</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              {sectors.map((sec) => {
+                const waterDeficit = Math.max(0, sec.requiredWaterLiters - sec.availableWaterLiters);
+                const isCritical = sec.category === 'Critical';
+
+                return (
+                  <div
+                    key={sec.id}
+                    className={`p-3 rounded-lg border flex flex-col justify-between ${
+                      isCritical
+                        ? 'bg-red-950/20 border-red-900/40'
+                        : 'bg-slate-900/60 border-slate-800'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="font-bold text-white">{sec.name.split('/')[0]}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                            isCritical ? 'text-red-400 bg-red-500/10' : 'text-cyan-400 bg-cyan-500/10'
+                          }`}
+                        >
+                          {sec.category}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        Pop: {sec.population.toLocaleString()} (Vulnerable: {sec.vulnerablePopulation.toLocaleString()})
+                      </div>
+
+                      <div className="mt-2 space-y-1 font-mono text-[11px]">
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Peak Temp (LST):</span>
+                          <span className="text-rose-400 font-bold">{sec.lst}°C</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Water Deficit:</span>
+                          <span className={waterDeficit > 10000 ? 'text-red-400 font-bold' : 'text-slate-200'}>
+                            {waterDeficit.toLocaleString()} L
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Shelter Avail:</span>
+                          <span className="text-cyan-300 font-bold">{sec.availableShelterCapacity} beds</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 pt-2 border-t border-slate-800 text-[10px] text-slate-400">
+                      {isCritical ? (
+                        <span className="text-rose-300 font-semibold">Immediate mobile water tender staging required.</span>
+                      ) : (
+                        <span>Monitored arterial flow nominal.</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* 3. AUDIT TRAIL TAB CONTENT */}
       {/* ============================================================== */}
       {activeSubTab === 'audit-trail' && (
         <div className="flex flex-col gap-4">
@@ -1068,7 +1207,7 @@ export const ResourceIntelligenceView: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* 3. FACILITIES INVENTORY & PRE-POSITIONING TAB */}
+      {/* 4. FACILITIES INVENTORY & PRE-POSITIONING TAB */}
       {/* ============================================================== */}
       {activeSubTab === 'facilities' && (
         <div className="flex flex-col gap-4">
@@ -1120,6 +1259,9 @@ export const ResourceIntelligenceView: React.FC = () => {
               <div className="text-[11px] text-slate-400 font-mono mt-0.5">2 Facilities Approaching Cap</div>
             </div>
           </div>
+
+          {/* Embedded Recharts 24h Trend Chart */}
+          <ResourceDemandForecastChart />
 
           {/* Pre-Positioning Optimizer Header */}
           <div className="p-3 bg-[#090D16] border border-slate-800 rounded-xl flex items-center justify-between">
