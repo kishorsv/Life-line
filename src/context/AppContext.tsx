@@ -74,7 +74,14 @@ interface AppContextType {
   refreshData: () => Promise<void>;
   updateFacilityCapacity: (id: string, occupancy: number, water: number, status?: Facility['status']) => Promise<void>;
   addIncident: (data: Partial<Incident>) => Promise<Incident>;
-  updateIncidentState: (id: string, status: Incident['status'], assignedUnit?: string, etaMinutes?: number) => Promise<void>;
+  updateIncidentState: (
+    id: string,
+    status: Incident['status'],
+    assignedUnit?: string,
+    etaMinutes?: number,
+    note?: string,
+    actor?: string
+  ) => Promise<void>;
   submitCitizenReport: (data: Partial<CitizenReport> & { imageBase64?: string }) => Promise<CitizenReport>;
 }
 
@@ -299,12 +306,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     throw new Error('Failed to create incident');
   };
 
-  const updateIncidentState = async (id: string, status: Incident['status'], assignedUnit?: string, etaMinutes?: number) => {
+  const updateIncidentState = async (
+    id: string,
+    status: Incident['status'],
+    assignedUnit?: string,
+    etaMinutes?: number,
+    note?: string,
+    actor?: string
+  ) => {
     try {
       const res = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, assignedUnit, etaMinutes }),
+        body: JSON.stringify({ status, assignedUnit, etaMinutes, note, actor }),
       });
       if (res.ok) {
         const data = await res.json();
