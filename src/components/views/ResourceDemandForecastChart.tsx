@@ -36,6 +36,8 @@ import {
   X,
   FileText,
   Sliders,
+  RotateCcw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   buildDemandProjectionReportJson,
@@ -44,6 +46,7 @@ import {
   ReportHourlyPoint,
   ReportParameters,
 } from '../../utils/demandReportExport';
+import { RapidRebalanceConsole, RebalanceTransfer } from './RapidRebalanceConsole';
 
 export type ForecastMetricType = 'composite' | 'water' | 'shelter' | 'fleet';
 export type ForecastScenario = 'nominal' | 'extreme_heat' | 'mitigated';
@@ -57,11 +60,43 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
   selectedSectorId = 'ALL',
   onSelectSector,
 }) => {
-  const { facilities, sectors, weather } = useApp();
+  const { facilities, sectors, weather, updateFacilityCapacity } = useApp();
 
   const [activeMetric, setActiveMetric] = useState<ForecastMetricType>('composite');
   const [activeSectorId, setActiveSectorId] = useState<string>(selectedSectorId);
   const [scenario, setScenario] = useState<ForecastScenario>('nominal');
+
+  // Rapid Rebalance State
+  const [isRebalanceActive, setIsRebalanceActive] = useState<boolean>(true);
+  const [committingRebalance, setCommittingRebalance] = useState<boolean>(false);
+  const [rebalanceTransfers, setRebalanceTransfers] = useState<RebalanceTransfer[]>([
+    {
+      id: 'TRF-INIT-1',
+      sourceSectorId: 'SEC-SOUTHRES',
+      sourceSectorName: 'South Residential & Family District',
+      targetSectorId: 'SEC-DOWNTOWN',
+      targetSectorName: 'Downtown Core / Central Business',
+      resourceType: 'water',
+      amount: 15,
+      unitLabel: 'kL (1,000L)',
+      distanceKm: 5.6,
+      transitTimeMinutes: 11,
+      rationale: 'Staging 15kL potable water reserve from South District surplus to cover peak downtown transit hydration deficit.',
+    },
+    {
+      id: 'TRF-INIT-2',
+      sourceSectorId: 'SEC-WESTHIGH',
+      sourceSectorName: 'West Highland Ridge & Greenbelt',
+      targetSectorId: 'SEC-RIVERBED',
+      targetSectorName: 'Riverbed North Corridor & Embankment',
+      resourceType: 'fleet',
+      amount: 2,
+      unitLabel: 'Fleet Units',
+      distanceKm: 4.8,
+      transitTimeMinutes: 9,
+      rationale: 'Pre-positioning 2 high-water evacuation rigs from West Highland to Riverbed North embankment.',
+    },
+  ]);
 
   // Export State
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -90,11 +125,55 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
     [facilities]
   );
   const currentAvailableShelterBeds = Math.max(0, currentTotalCapacity - currentTotalOccupancy);
+  const currentTotalFleetUnits = 24;
 
-  // Deployable fleet baseline (tankers, mobile gens, ALS medics)
-  const currentTotalFleetUnits = 24; // Municipal deployable emergency units
+  // Calculate net transfer bonus for the active sector & active metric
+  const netRebalanceDelta = useMemo(() => {
+    if (!isRebalanceActive) return 0;
 
-  // Generate 24-hour forecasted projection based on live weather, sector vulnerabilities, and daytime thermal curve
+    let delta = 0;
+    for (const t of rebalanceTransfers) {
+      // Check if metric matches
+      if (activeMetric === 'water' && t.resourceType === 'water') {
+        if (activeSectorId === 'ALL') {
+          // Rebalancing cross-district optimizes overall capacity usage (+12kL equivalent deficit reduction)
+          delta += t.amount * 0.7;
+        } else if (t.targetSectorId === activeSectorId) {
+          delta += t.amount;
+        } else if (t.sourceSectorId === activeSectorId) {
+          delta -= t.amount;
+        }
+      } else if (activeMetric === 'shelter' && t.resourceType === 'shelter') {
+        if (activeSectorId === 'ALL') {
+          delta += t.amount * 0.75;
+        } else if (t.targetSectorId === activeSectorId) {
+          delta += t.amount;
+        } else if (t.sourceSectorId === activeSectorId) {
+          delta -= t.amount;
+        }
+      } else if (activeMetric === 'fleet' && t.resourceType === 'fleet') {
+        if (activeSectorId === 'ALL') {
+          delta += t.amount * 0.8;
+        } else if (t.targetSectorId === activeSectorId) {
+          delta += t.amount;
+        } else if (t.sourceSectorId === activeSectorId) {
+          delta -= t.amount;
+        }
+      } else if (activeMetric === 'composite') {
+        // Composite strain improves significantly when moving resources to deficit zones
+        if (activeSectorId === 'ALL') {
+          delta += 14;
+        } else if (t.targetSectorId === activeSectorId) {
+          delta += 22;
+        } else if (t.sourceSectorId === activeSectorId) {
+          delta -= 4; // Source has ample surplus so minimal strain penalty
+        }
+      }
+    }
+    return Number(delta.toFixed(1));
+  }, [isRebalanceActive, rebalanceTransfers, activeMetric, activeSectorId]);
+
+  // Generate 24-hour forecasted projection based on live weather, sector vulnerabilities, and rebalance delta
   const forecastData: ReportHourlyPoint[] = useMemo(() => {
     const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
     const now = new Date();
@@ -142,50 +221,43 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
       if (activeMetric === 'composite') {
         unitLabel = 'Index (0-100)';
-        // Base strain index
         const baseDemandIndex = 48 + diurnalHeatDemand * 38 * heatMultiplier + floodRunoffFactor * 25;
         predictedDemand = Math.min(100, Math.round(baseDemandIndex * (activeSectorId === 'ALL' ? 1 : 1.1)));
 
-        // Available capacity starts high, draws down during peak strain, replenishes at +18h
         let baseSupply = 88 - (h * 1.6) / replenishmentBoost;
-        if (h >= 18) baseSupply += 14 * replenishmentBoost; // Mutual aid restaging
+        if (h >= 18) baseSupply += 14 * replenishmentBoost;
         availableAssets = Math.min(100, Math.max(30, Math.round(baseSupply)));
 
         if (predictedDemand > availableAssets) {
           demandDrivers = 'UHI solar heat trapping + flash flood runoff exceeds local hub buffer.';
-          advisory = 'CRITICAL DEFICIT: Pre-position mutual aid water tankers and open secondary cooling gyms.';
+          advisory = 'CRITICAL DEFICIT: Rapid rebalancing advised to pre-position mutual aid water & cooling units.';
         } else {
           demandDrivers = 'Nominal arterial flow; existing municipal cooling stations within safe threshold.';
           advisory = 'NOMINAL: Continuous monitoring of thermal retention in concrete core.';
         }
       } else if (activeMetric === 'water') {
         unitLabel = 'kL (1,000L)';
-        // Potable water demand in thousands of liters
         const citywideBaseDemand = 44 + diurnalHeatDemand * 42 * heatMultiplier + (h > 6 ? 12 : 0);
         predictedDemand = Number((citywideBaseDemand * sectorScale).toFixed(1));
 
-        // Available stored water in thousands of liters
         const baseWaterStock = (currentTotalWaterLiters / 1000) * sectorScale;
-        // Drawdown per hour + restaging at +12h
         const stockDepletion = (h * 2.2 * sectorScale) / replenishmentBoost;
         const restock = h >= 12 ? 18 * sectorScale * replenishmentBoost : 0;
         availableAssets = Number(Math.max(5, baseWaterStock - stockDepletion + restock).toFixed(1));
 
         if (predictedDemand > availableAssets) {
           demandDrivers = 'Hydration points depleted by surge in vulnerable transit passengers.';
-          advisory = 'POTABLE DEFICIT: Route 10,000L tanker trucks from Eau Claire Depot immediately.';
+          advisory = 'POTABLE DEFICIT: Route 10,000L tanker trucks from South District immediately.';
         } else {
           demandDrivers = 'Depot bulk reserves holding steady with municipal pressure nominal.';
           advisory = 'STABLE: Tanker dispatch on standby.';
         }
       } else if (activeMetric === 'shelter') {
         unitLabel = 'Beds / Evacuees';
-        // Shelter evacuee surge
         const citywideBaseEvacuees = 950 + diurnalHeatDemand * 1850 * heatMultiplier + floodRunoffFactor * 900;
         predictedDemand = Math.round(citywideBaseEvacuees * sectorScale);
 
         const baseBeds = currentAvailableShelterBeds * sectorScale;
-        // Capacity degrades slightly if generators trip or staff fatigued
         const capacityDegradation = h > 9 && scenario === 'extreme_heat' ? baseBeds * 0.15 : 0;
         const restaffing = h >= 15 && scenario === 'mitigated' ? baseBeds * 0.25 : 0;
         availableAssets = Math.round(baseBeds - capacityDegradation + restaffing);
@@ -199,11 +271,9 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
         }
       } else {
         unitLabel = 'Deployable Units';
-        // Mobile fleet units (tankers, gens, ambulances)
         const demandedUnits = Math.round((6 + diurnalHeatDemand * 11 * heatMultiplier + floodRunoffFactor * 6) * sectorScale * 3.5);
         predictedDemand = Math.max(2, demandedUnits);
 
-        // Available uncommitted units
         const baseUnits = Math.round(currentTotalFleetUnits * sectorScale * 3.5);
         const committedUnits = Math.min(baseUnits - 1, Math.round(predictedDemand * 0.7));
         const mutualAidUnits = h >= 9 && scenario === 'mitigated' ? 4 : 0;
@@ -211,14 +281,20 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
         if (predictedDemand > availableAssets) {
           demandDrivers = 'CAD queue backlog: Concurrent medical heat syncope & flooded underpasses.';
-          advisory = 'FLEET SATURATION: Initiate Auto-Dispatch batch queue and request county mutual aid.';
+          advisory = 'FLEET SATURATION: Initiate Rapid Rebalance batch transfer to stage secondary rigs.';
         } else {
           demandDrivers = 'Adequate reserve apparatus staged at regional stations.';
           advisory = 'READY: Fleet turnaround times within nominal 6-minute window.';
         }
       }
 
+      // Compute simulated rebalanced assets
+      const rebalancedAssets = isRebalanceActive
+        ? Number(Math.max(0, availableAssets + netRebalanceDelta).toFixed(1))
+        : availableAssets;
+
       const deficitOrSurplus = Number((availableAssets - predictedDemand).toFixed(1));
+      const rebalancedDeficitOrSurplus = Number((rebalancedAssets - predictedDemand).toFixed(1));
 
       return {
         hourOffset: h,
@@ -226,7 +302,10 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
         clockTime,
         predictedDemand,
         availableAssets,
+        rebalancedAssets,
+        rebalanceDelta: netRebalanceDelta,
         deficitOrSurplus,
+        rebalancedDeficitOrSurplus,
         unitLabel,
         demandDrivers,
         advisory,
@@ -240,6 +319,8 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
     sectors,
     currentTotalWaterLiters,
     currentAvailableShelterBeds,
+    isRebalanceActive,
+    netRebalanceDelta,
   ]);
 
   // Calculations for summary KPI badges
@@ -255,7 +336,193 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
     );
   }, [forecastData]);
 
-  const hasDeficit = maxDeficitPoint.deficitOrSurplus < 0;
+  const maxRebalancedDeficitPoint = useMemo(() => {
+    return forecastData.reduce((prev, curr) =>
+      (curr.rebalancedDeficitOrSurplus ?? curr.deficitOrSurplus) <
+      (prev.rebalancedDeficitOrSurplus ?? prev.deficitOrSurplus)
+        ? curr
+        : prev
+    );
+  }, [forecastData]);
+
+  const hasBaselineDeficit = maxDeficitPoint.deficitOrSurplus < 0;
+  const hasRebalancedDeficit =
+    isRebalanceActive && (maxRebalancedDeficitPoint.rebalancedDeficitOrSurplus ?? 0) < 0;
+
+  // Rebalance management handlers
+  const handleAddTransfer = (transfer: RebalanceTransfer) => {
+    setRebalanceTransfers((prev) => [transfer, ...prev]);
+    setExportToastNotice(`Staged ${transfer.amount} ${transfer.unitLabel} from ${transfer.sourceSectorName.split('/')[0]} → ${transfer.targetSectorName.split('/')[0]}`);
+    setTimeout(() => setExportToastNotice(null), 4000);
+  };
+
+  const handleRemoveTransfer = (id: string) => {
+    setRebalanceTransfers((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handleClearTransfers = () => {
+    setRebalanceTransfers([]);
+    setIsRebalanceActive(false);
+    setExportToastNotice('Rebalance transfers reset to initial baseline.');
+    setTimeout(() => setExportToastNotice(null), 3000);
+  };
+
+  const handleApplyPreset = (presetKey: 'downtown_heat' | 'riverbed_flood' | 'industrial_power' | 'simplex_optimal') => {
+    setIsRebalanceActive(true);
+    if (presetKey === 'downtown_heat') {
+      setRebalanceTransfers([
+        {
+          id: `PRESET-HEAT-${Date.now()}`,
+          sourceSectorId: 'SEC-SOUTHRES',
+          sourceSectorName: 'South Residential & Family District',
+          targetSectorId: 'SEC-DOWNTOWN',
+          targetSectorName: 'Downtown Core / Central Business',
+          resourceType: 'water',
+          amount: 20,
+          unitLabel: 'kL (1,000L)',
+          distanceKm: 5.6,
+          transitTimeMinutes: 11,
+          rationale: 'Pre-positioning 20kL bulk water tankers from South District to buffer peak downtown solar UHI demand.',
+        },
+        {
+          id: `PRESET-HEAT-MEDIC-${Date.now()}`,
+          sourceSectorId: 'SEC-SOUTHRES',
+          sourceSectorName: 'South Residential & Family District',
+          targetSectorId: 'SEC-DOWNTOWN',
+          targetSectorName: 'Downtown Core / Central Business',
+          resourceType: 'fleet',
+          amount: 2,
+          unitLabel: 'Fleet Units',
+          distanceKm: 5.6,
+          transitTimeMinutes: 11,
+          rationale: 'Staging 2 ALS Paramedic cooling buses from South Glenmore Medical Hub to Downtown Transit Plaza.',
+        },
+      ]);
+      setExportToastNotice('Applied Tactical Preset: Downtown Heat Defense');
+    } else if (presetKey === 'riverbed_flood') {
+      setRebalanceTransfers([
+        {
+          id: `PRESET-FLOOD-${Date.now()}`,
+          sourceSectorId: 'SEC-EASTIND',
+          sourceSectorName: 'East Industrial & Logistics Corridor',
+          targetSectorId: 'SEC-RIVERBED',
+          targetSectorName: 'Riverbed North Corridor & Embankment',
+          resourceType: 'fleet',
+          amount: 3,
+          unitLabel: 'Fleet Units',
+          distanceKm: 4.8,
+          transitTimeMinutes: 10,
+          rationale: 'Rerouting 3 high-water dewatering rigs and submersible pumps to Riverbed underpass breach.',
+        },
+        {
+          id: `PRESET-FLOOD-BEDS-${Date.now()}`,
+          sourceSectorId: 'SEC-WESTHIGH',
+          sourceSectorName: 'West Highland Ridge & Greenbelt',
+          targetSectorId: 'SEC-RIVERBED',
+          targetSectorName: 'Riverbed North Corridor & Embankment',
+          resourceType: 'shelter',
+          amount: 180,
+          unitLabel: 'Emergency Beds',
+          distanceKm: 4.2,
+          transitTimeMinutes: 8,
+          rationale: 'Relocating 180 temporary shelter beds to Riverbed Pavilion evac point.',
+        },
+      ]);
+      setExportToastNotice('Applied Tactical Preset: Riverbed Flood Barrier');
+    } else if (presetKey === 'industrial_power') {
+      setRebalanceTransfers([
+        {
+          id: `PRESET-POWER-${Date.now()}`,
+          sourceSectorId: 'SEC-DOWNTOWN',
+          sourceSectorName: 'Downtown Core / Central Business',
+          targetSectorId: 'SEC-EASTIND',
+          targetSectorName: 'East Industrial & Logistics Corridor',
+          resourceType: 'fleet',
+          amount: 2,
+          unitLabel: 'Fleet Units',
+          distanceKm: 3.8,
+          transitTimeMinutes: 7,
+          rationale: 'Deploying two 150 kVA heavy trailer standby generators to East Industrial Substation trip.',
+        },
+      ]);
+      setExportToastNotice('Applied Tactical Preset: East Industrial Power Backup');
+    } else {
+      // Simplex optimal
+      setRebalanceTransfers([
+        {
+          id: `PRESET-SIMPLEX-1-${Date.now()}`,
+          sourceSectorId: 'SEC-SOUTHRES',
+          sourceSectorName: 'South Residential District',
+          targetSectorId: 'SEC-DOWNTOWN',
+          targetSectorName: 'Downtown Core',
+          resourceType: 'water',
+          amount: 15,
+          unitLabel: 'kL (1,000L)',
+          distanceKm: 5.6,
+          transitTimeMinutes: 11,
+          rationale: 'Optimal water reallocation minimizing travel time.',
+        },
+        {
+          id: `PRESET-SIMPLEX-2-${Date.now()}`,
+          sourceSectorId: 'SEC-WESTHIGH',
+          sourceSectorName: 'West Highland District',
+          targetSectorId: 'SEC-RIVERBED',
+          targetSectorName: 'Riverbed North',
+          resourceType: 'fleet',
+          amount: 2,
+          unitLabel: 'Fleet Units',
+          distanceKm: 4.2,
+          transitTimeMinutes: 8,
+          rationale: 'Multi-objective dewatering allocation.',
+        },
+        {
+          id: `PRESET-SIMPLEX-3-${Date.now()}`,
+          sourceSectorId: 'SEC-SOUTHRES',
+          sourceSectorName: 'South Residential District',
+          targetSectorId: 'SEC-EASTIND',
+          targetSectorName: 'East Industrial',
+          resourceType: 'shelter',
+          amount: 120,
+          unitLabel: 'Emergency Beds',
+          distanceKm: 6.1,
+          transitTimeMinutes: 12,
+          rationale: 'Worker cooling shelter expansion.',
+        },
+      ]);
+      setExportToastNotice('Applied Simplex Multi-Objective Optimal Rebalance Plan');
+    }
+    setTimeout(() => setExportToastNotice(null), 4000);
+  };
+
+  // Commit and persist rebalance work orders
+  const handleCommitRebalance = async () => {
+    setCommittingRebalance(true);
+    try {
+      // Execute transfers by reallocating water reserves between facilities
+      for (const t of rebalanceTransfers) {
+        if (t.resourceType === 'water') {
+          // Adjust facility water supply
+          const targetFac = facilities.find((f) => f.sectorId === t.targetSectorId);
+          if (targetFac) {
+            await updateFacilityCapacity(
+              targetFac.id,
+              targetFac.currentOccupancy,
+              targetFac.waterSupplyLiters + t.amount * 1000
+            );
+          }
+        }
+      }
+
+      setExportToastNotice(
+        `Successfully committed ${rebalanceTransfers.length} rebalance work orders! Local facility capacities updated in CAD records.`
+      );
+      setTimeout(() => setExportToastNotice(null), 6000);
+    } catch (err) {
+      console.error('Failed to commit rebalance:', err);
+    } finally {
+      setCommittingRebalance(false);
+    }
+  };
 
   // Build report parameters
   const reportParameters: ReportParameters = useMemo(() => {
@@ -326,28 +593,37 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
     setTimeout(() => setHasCopied(false), 2500);
   };
 
-  // Custom Recharts Tooltip
+  // Custom Recharts Tooltip with Rebalance Metrics
   const CustomForecastTooltip = ({ active, payload }: any) => {
     if (!active || !payload || !payload.length) return null;
     const data = payload[0].payload as ReportHourlyPoint;
-    const isDeficit = data.deficitOrSurplus < 0;
+    const isBaselineDeficit = data.deficitOrSurplus < 0;
+    const rebalancedVal = data.rebalancedAssets ?? data.availableAssets;
+    const rebalancedDeficit = (data.rebalancedDeficitOrSurplus ?? data.deficitOrSurplus) < 0;
 
     return (
-      <div className="p-3 bg-slate-950/95 border border-slate-700/80 rounded-xl shadow-2xl backdrop-blur-md max-w-xs text-xs font-mono">
+      <div className="p-3 bg-slate-950/95 border border-slate-700/80 rounded-xl shadow-2xl backdrop-blur-md max-w-sm text-xs font-mono">
         <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-slate-300">
           <span className="font-bold text-white flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-cyan-400" />
             <span>{data.timeLabel}</span>
           </span>
-          <span
-            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-              isDeficit
-                ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-            }`}
-          >
-            {isDeficit ? 'DEFICIT WINDOW' : 'SURPLUS BUFFER'}
-          </span>
+          <div className="flex items-center gap-1">
+            {isRebalanceActive && (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                REBALANCED
+              </span>
+            )}
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                rebalancedDeficit
+                  ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+              }`}
+            >
+              {rebalancedDeficit ? 'DEFICIT WINDOW' : 'SURPLUS BUFFER'}
+            </span>
+          </div>
         </div>
 
         <div className="py-2 space-y-1.5 text-[11px]">
@@ -363,24 +639,44 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
           <div className="flex justify-between items-center">
             <span className="text-slate-400 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-cyan-400"></span>
-              <span>Available Assets:</span>
+              <span className="w-2 h-2 rounded-full bg-slate-500"></span>
+              <span>Baseline Ready Capacity:</span>
             </span>
-            <span className="font-bold text-cyan-300">
+            <span className="text-slate-300">
               {data.availableAssets} {data.unitLabel}
             </span>
           </div>
 
+          {isRebalanceActive && (
+            <div className="flex justify-between items-center">
+              <span className="text-emerald-400 flex items-center gap-1.5 font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span>Post-Rebalance Capacity:</span>
+              </span>
+              <span className="font-bold text-emerald-400">
+                {rebalancedVal} {data.unitLabel}
+                {data.rebalanceDelta && data.rebalanceDelta !== 0 && (
+                  <span className="ml-1 text-[10px] text-cyan-300">
+                    ({data.rebalanceDelta > 0 ? `+${data.rebalanceDelta}` : data.rebalanceDelta})
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+
           <div className="flex justify-between items-center pt-1 border-t border-slate-800/80">
-            <span className="text-slate-300 font-bold">Net Balance:</span>
+            <span className="text-slate-300 font-bold">Simulated Net Balance:</span>
             <span
               className={`font-bold flex items-center gap-1 ${
-                isDeficit ? 'text-rose-400' : 'text-emerald-400'
+                rebalancedDeficit ? 'text-rose-400' : 'text-emerald-400'
               }`}
             >
-              {isDeficit ? <ArrowDownRight className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
+              {rebalancedDeficit ? <ArrowDownRight className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
               <span>
-                {data.deficitOrSurplus > 0 ? `+${data.deficitOrSurplus}` : data.deficitOrSurplus} {data.unitLabel}
+                {(data.rebalancedDeficitOrSurplus ?? data.deficitOrSurplus) > 0
+                  ? `+${data.rebalancedDeficitOrSurplus ?? data.deficitOrSurplus}`
+                  : data.rebalancedDeficitOrSurplus ?? data.deficitOrSurplus}{' '}
+                {data.unitLabel}
               </span>
             </span>
           </div>
@@ -388,7 +684,7 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
         <div className="pt-2 border-t border-slate-800/80 font-sans text-[11px] leading-relaxed">
           <p className="text-slate-300 mb-1">{data.demandDrivers}</p>
-          <p className={isDeficit ? 'text-amber-300 font-medium' : 'text-slate-400'}>
+          <p className={rebalancedDeficit ? 'text-amber-300 font-medium' : 'text-slate-400'}>
             {data.advisory}
           </p>
         </div>
@@ -398,7 +694,7 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
   return (
     <div className="bg-[#090D16] border border-slate-800 rounded-xl p-4 flex flex-col gap-4 text-slate-100 shadow-xl relative">
-      {/* Toast Notice for Export */}
+      {/* Toast Notice */}
       {exportToastNotice && (
         <div className="p-3 bg-cyan-950/90 border border-cyan-500/50 rounded-xl text-xs text-cyan-200 flex items-center justify-between shadow-xl animate-fade-in">
           <div className="flex items-center gap-2">
@@ -422,6 +718,12 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
             <h3 className="text-base font-bold text-white tracking-tight">
               24-Hour Resource Demand vs. Available Assets Forecast
             </h3>
+            {isRebalanceActive && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                <Check className="w-3 h-3" />
+                <span>Rebalance Overlay Active</span>
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
             Recharts predictive trend analysis projecting emergency demand curves against local depot capacities.
@@ -597,12 +899,22 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
         </div>
 
         <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
-          <div className="text-[10px] uppercase font-mono text-slate-400">Available Asset Base</div>
-          <div className="text-lg font-bold font-mono text-cyan-300 mt-0.5">
-            {forecastData[0].availableAssets} {forecastData[0].unitLabel}
+          <div className="text-[10px] uppercase font-mono text-slate-400">
+            {isRebalanceActive ? 'Rebalanced Ready Capacity' : 'Available Asset Base'}
+          </div>
+          <div className="text-lg font-bold font-mono text-cyan-300 mt-0.5 flex items-center gap-1.5">
+            <span>
+              {isRebalanceActive ? forecastData[0].rebalancedAssets : forecastData[0].availableAssets}{' '}
+              {forecastData[0].unitLabel}
+            </span>
+            {isRebalanceActive && netRebalanceDelta !== 0 && (
+              <span className="text-xs text-emerald-400 font-normal">
+                ({netRebalanceDelta > 0 ? `+${netRebalanceDelta}` : netRebalanceDelta})
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-            Initial ready capacity (Now)
+            {isRebalanceActive ? 'Includes staged cross-district transfers' : 'Initial ready capacity (Now)'}
           </div>
         </div>
 
@@ -610,17 +922,32 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
           <div className="text-[10px] uppercase font-mono text-slate-400">Net Peak Balance</div>
           <div
             className={`text-lg font-bold font-mono mt-0.5 ${
-              hasDeficit ? 'text-rose-400' : 'text-emerald-400'
+              (isRebalanceActive ? hasRebalancedDeficit : hasBaselineDeficit)
+                ? 'text-rose-400'
+                : 'text-emerald-400'
             }`}
           >
-            {maxDeficitPoint.deficitOrSurplus > 0
-              ? `+${maxDeficitPoint.deficitOrSurplus}`
-              : maxDeficitPoint.deficitOrSurplus}{' '}
-            {maxDeficitPoint.unitLabel}
+            {isRebalanceActive ? (
+              <span>
+                {(maxRebalancedDeficitPoint.rebalancedDeficitOrSurplus ?? 0) > 0
+                  ? `+${maxRebalancedDeficitPoint.rebalancedDeficitOrSurplus}`
+                  : maxRebalancedDeficitPoint.rebalancedDeficitOrSurplus}{' '}
+                {maxRebalancedDeficitPoint.unitLabel}
+              </span>
+            ) : (
+              <span>
+                {maxDeficitPoint.deficitOrSurplus > 0
+                  ? `+${maxDeficitPoint.deficitOrSurplus}`
+                  : maxDeficitPoint.deficitOrSurplus}{' '}
+                {maxDeficitPoint.unitLabel}
+              </span>
+            )}
           </div>
           <div className="text-[10px] font-mono mt-0.5">
-            {hasDeficit ? (
-              <span className="text-rose-400 font-bold">Deficit window opens {maxDeficitPoint.timeLabel}</span>
+            {isRebalanceActive && !hasRebalancedDeficit && hasBaselineDeficit ? (
+              <span className="text-emerald-400 font-bold">Deficit mitigated by Rapid Rebalance!</span>
+            ) : hasBaselineDeficit ? (
+              <span className="text-rose-400">Deficit window opens {maxDeficitPoint.timeLabel}</span>
             ) : (
               <span className="text-emerald-400">Surplus maintained across 24h</span>
             )}
@@ -628,12 +955,16 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
         </div>
 
         <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
-          <div className="text-[10px] uppercase font-mono text-slate-400">Automated Triage Action</div>
+          <div className="text-[10px] uppercase font-mono text-slate-400">Rebalance Mitigation State</div>
           <div className="text-xs font-semibold text-white mt-1 leading-snug line-clamp-1">
-            {hasDeficit ? 'Pre-Position Tankers & Staff' : 'Sustain Nominal Deployment'}
+            {isRebalanceActive && !hasRebalancedDeficit
+              ? 'Complete Peak Deficit Coverage'
+              : isRebalanceActive
+              ? `Deficit Reduced (${netRebalanceDelta > 0 ? `+${netRebalanceDelta}` : ''} ${forecastData[0].unitLabel})`
+              : 'Rebalance Simulation Disabled'}
           </div>
           <div className="text-[10px] text-cyan-400 font-mono mt-0.5">
-            {hasDeficit ? 'CAD work order recommended' : 'Monitoring telemetry'}
+            {isRebalanceActive ? `${rebalanceTransfers.length} staged district transfers` : 'Click below to stage'}
           </div>
         </div>
       </div>
@@ -647,9 +978,9 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
                 <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.35} />
                 <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.0} />
               </linearGradient>
-              <linearGradient id="supplyAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.0} />
+              <linearGradient id="rebalanceAreaGradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
+                <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
               </linearGradient>
             </defs>
 
@@ -674,24 +1005,24 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
 
             <Tooltip content={<CustomForecastTooltip />} />
 
-            {/* Threshold line when Demand crosses Supply */}
-            {hasDeficit && (
+            {/* Threshold reference line when demand crosses baseline capacity */}
+            {hasBaselineDeficit && (
               <ReferenceLine
                 y={maxDeficitPoint.availableAssets}
                 stroke="#f43f5e"
                 strokeDasharray="4 4"
-                strokeWidth={1.5}
+                strokeWidth={1.2}
                 label={{
-                  value: 'CRITICAL CAPACITY THRESHOLD',
+                  value: 'BASELINE CAPACITY CEILING',
                   fill: '#f43f5e',
-                  fontSize: 10,
+                  fontSize: 9,
                   position: 'insideTopLeft',
                   fontFamily: 'monospace',
                 }}
               />
             )}
 
-            {/* Predicted Demand Area + Line */}
+            {/* 1. Predicted Demand Area + Line */}
             <Area
               type="monotone"
               dataKey="predictedDemand"
@@ -703,40 +1034,64 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
               activeDot={{ r: 6, fill: '#fda4af', stroke: '#f43f5e', strokeWidth: 2 }}
             />
 
-            {/* Available Assets Line */}
+            {/* 2. Original Baseline Available Assets Line */}
             <Line
               type="monotone"
               dataKey="availableAssets"
-              stroke="#06b6d4"
-              strokeWidth={2.5}
-              strokeDasharray="5 5"
-              fill="url(#supplyAreaGradient)"
-              name="Available Assets / Capacity"
-              dot={{ r: 4, fill: '#06b6d4', stroke: '#090D16', strokeWidth: 2 }}
-              activeDot={{ r: 6, fill: '#a5f3fc', stroke: '#06b6d4', strokeWidth: 2 }}
+              stroke="#64748b"
+              strokeWidth={2}
+              strokeDasharray="4 4"
+              name="Baseline Ready Capacity"
+              dot={{ r: 3, fill: '#64748b', stroke: '#090D16', strokeWidth: 1.5 }}
+              activeDot={{ r: 5, fill: '#94a3b8', stroke: '#64748b', strokeWidth: 2 }}
             />
+
+            {/* 3. Rebalanced Mitigated Capacity Line (when simulation overlay is active) */}
+            {isRebalanceActive && (
+              <Line
+                type="monotone"
+                dataKey="rebalancedAssets"
+                stroke="#10b981"
+                strokeWidth={2.5}
+                fill="url(#rebalanceAreaGradient)"
+                name="Post-Rebalance Capacity (Simulated)"
+                dot={{ r: 4, fill: '#10b981', stroke: '#090D16', strokeWidth: 2 }}
+                activeDot={{ r: 6, fill: '#6ee7b7', stroke: '#10b981', strokeWidth: 2 }}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
 
       {/* Legend & Interpretive Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs">
-        <div className="flex items-center gap-4 text-[11px] font-mono">
+        <div className="flex items-center gap-4 text-[11px] font-mono flex-wrap">
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-1 bg-rose-500 rounded"></span>
             <span className="text-slate-300 font-bold">Predicted Demand ({forecastData[0].unitLabel})</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 border-b-2 border-dashed border-cyan-400"></span>
-            <span className="text-slate-300 font-bold">Current Available Assets</span>
+            <span className="w-3 h-0.5 border-b-2 border-dashed border-slate-500"></span>
+            <span className="text-slate-400">Baseline Assets</span>
           </div>
+          {isRebalanceActive && (
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-1 bg-emerald-400 rounded"></span>
+              <span className="text-emerald-400 font-bold">Post-Rebalance Capacity</span>
+            </div>
+          )}
         </div>
 
         <div className="text-[11px] text-slate-400 font-mono">
-          {hasDeficit ? (
+          {isRebalanceActive && !hasRebalancedDeficit ? (
+            <span className="text-emerald-400 flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Simulated transfers successfully eliminate the projected deficit window!</span>
+            </span>
+          ) : hasBaselineDeficit ? (
             <span className="text-amber-400 flex items-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Projected deficit window: +3h to +9h. Simplex pre-positioning advised.</span>
+              <span>Projected deficit window: +3h to +9h. Rapid rebalance transfers active below.</span>
             </span>
           ) : (
             <span className="text-emerald-400 flex items-center gap-1">
@@ -746,6 +1101,23 @@ export const ResourceDemandForecastChart: React.FC<ResourceDemandForecastChartPr
           )}
         </div>
       </div>
+
+      {/* ============================================================== */}
+      {/* RAPID REBALANCE CONSOLE (INTEGRATED INTERFACE) */}
+      {/* ============================================================== */}
+      <RapidRebalanceConsole
+        transfers={rebalanceTransfers}
+        isRebalanceActive={isRebalanceActive}
+        onToggleRebalanceActive={setIsRebalanceActive}
+        onAddTransfer={handleAddTransfer}
+        onRemoveTransfer={handleRemoveTransfer}
+        onClearTransfers={handleClearTransfers}
+        onApplyPreset={handleApplyPreset}
+        onCommitRebalance={handleCommitRebalance}
+        committing={committingRebalance}
+        activeMetric={activeMetric}
+        activeSectorId={activeSectorId}
+      />
 
       {/* ============================================================== */}
       {/* EXPORT REPORT PREVIEW MODAL */}

@@ -15,7 +15,10 @@ export interface ReportHourlyPoint {
   clockTime: string;
   predictedDemand: number;
   availableAssets: number;
+  rebalancedAssets?: number;
+  rebalanceDelta?: number;
   deficitOrSurplus: number;
+  rebalancedDeficitOrSurplus?: number;
   unitLabel: string;
   demandDrivers: string;
   advisory: string;
