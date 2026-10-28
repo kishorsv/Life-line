@@ -15,20 +15,31 @@ export const NewIncidentModal: React.FC = () => {
   const [callerName, setCallerName] = useState('911 CAD Relay');
   const [callerPhone, setCallerPhone] = useState('+1 (403) 555-0100');
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!isNewIncidentModalOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    setFormError(null);
+
+    if (!title.trim()) {
+      setFormError('Please enter an incident summary description.');
+      return;
+    }
+    if (!address.trim()) {
+      setFormError('Please provide a specific street address or intersection.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       await addIncident({
         category,
         severity,
-        title,
-        description,
-        address,
+        title: title.trim(),
+        description: description.trim() || 'Reported through emergency dispatch console.',
+        address: address.trim(),
         sectorId,
         callerName,
         callerPhone,
@@ -37,8 +48,9 @@ export const NewIncidentModal: React.FC = () => {
       setTitle('');
       setDescription('');
       setAddress('');
-    } catch (err) {
-      console.error('Failed to create incident:', err);
+      setFormError(null);
+    } catch (err: any) {
+      setFormError(err?.message || 'Failed to submit incident. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -61,6 +73,11 @@ export const NewIncidentModal: React.FC = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
+          {formError && (
+            <div className="p-2.5 bg-red-950/50 border border-red-500/40 rounded-lg text-red-300 text-xs font-mono">
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-slate-400 font-semibold mb-1 block">Category</label>

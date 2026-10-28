@@ -15,12 +15,14 @@ export const EditFacilityModal: React.FC = () => {
   const [water, setWater] = useState<number>(0);
   const [status, setStatus] = useState<Facility['status']>('Operational');
   const [saving, setSaving] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selectedFacility) {
       setOccupancy(selectedFacility.currentOccupancy);
       setWater(selectedFacility.waterSupplyLiters);
       setStatus(selectedFacility.status);
+      setValidationError(null);
     }
   }, [selectedFacility]);
 
@@ -28,12 +30,35 @@ export const EditFacilityModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
+
+    if (occupancy < 0) {
+      setValidationError('Occupancy cannot be a negative value.');
+      return;
+    }
+    if (occupancy > selectedFacility.totalCapacity) {
+      setValidationError(
+        `Occupancy (${occupancy}) exceeds the licensed facility capacity of ${selectedFacility.totalCapacity} beds.`
+      );
+      return;
+    }
+    if (water < 0) {
+      setValidationError('Potable water reserve volume cannot be negative.');
+      return;
+    }
+
+    // Auto-escalate status if at capacity
+    let effectiveStatus = status;
+    if (occupancy >= selectedFacility.totalCapacity && status === 'Operational') {
+      effectiveStatus = 'At Capacity';
+    }
+
     setSaving(true);
     try {
-      await updateFacilityCapacity(selectedFacility.id, occupancy, water, status);
+      await updateFacilityCapacity(selectedFacility.id, occupancy, water, effectiveStatus);
       setIsEditFacilityModalOpen(false);
-    } catch (err) {
-      console.error('Failed to update facility:', err);
+    } catch (err: any) {
+      setValidationError(err?.message || 'Failed to update facility reserves.');
     } finally {
       setSaving(false);
     }
@@ -56,6 +81,11 @@ export const EditFacilityModal: React.FC = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3.5 text-xs">
+          {validationError && (
+            <div className="p-2.5 bg-red-950/50 border border-red-500/40 rounded-lg text-red-300 text-xs font-mono">
+              {validationError}
+            </div>
+          )}
           <div>
             <span className="font-bold text-white block text-sm">{selectedFacility.name}</span>
             <span className="text-[11px] text-slate-400 font-mono">{selectedFacility.type} · Max {selectedFacility.totalCapacity} beds</span>

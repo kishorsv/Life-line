@@ -282,4 +282,16 @@ export interface AutoDispatchAuditEntry {
   operatorStatus: 'AUTO_APPROVED' | 'MANUAL_OVERRIDE' | 'EXECUTED';
 }
 
+export type UserRole = 'commander' | 'dispatcher' | 'logistics' | 'citizen';
+
+export interface OperatorProfile {
+  id: string;
+  name: string;
+  role: UserRole;
+  title: string;
+  level: number;
+  callsign: string;
+  division: string;
+}
+
 

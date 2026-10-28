@@ -20,7 +20,15 @@ import {
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
-  const { activeTab, setActiveTab, setPage, t, incidents } = useApp();
+  const {
+    activeTab,
+    setActiveTab,
+    setPage,
+    t,
+    incidents,
+    isMobileNavOpen,
+    setIsMobileNavOpen,
+  } = useApp();
   const [collapsed, setCollapsed] = useState(false);
 
   const menuItems: { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -41,12 +49,30 @@ export const Sidebar: React.FC = () => {
     { id: 'admin', label: t.tabAdmin, icon: <Settings className="w-4 h-4" /> },
   ];
 
+  const handleSelectTab = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    setIsMobileNavOpen(false);
+  };
+
   return (
-    <aside
-      className={`h-[calc(100vh-4rem)] bg-[#090D16] border-r border-slate-800 flex flex-col justify-between transition-all duration-200 select-none shrink-0 ${
-        collapsed ? 'w-16' : 'w-60'
-      }`}
-    >
+    <>
+      {/* Mobile Backdrop Overlay */}
+      {isMobileNavOpen && (
+        <div
+          onClick={() => setIsMobileNavOpen(false)}
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs md:hidden animate-fade-in"
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={`bg-[#090D16] border-r border-slate-800 flex flex-col justify-between transition-all duration-200 select-none shrink-0 ${
+          // Mobile: Drawer overlay when open, hidden otherwise
+          isMobileNavOpen
+            ? 'fixed inset-y-0 left-0 z-50 w-64 h-full shadow-2xl flex md:static md:z-auto md:h-[calc(100vh-4rem)]'
+            : 'hidden md:flex h-[calc(100vh-4rem)]'
+        } ${collapsed ? 'md:w-16' : 'md:w-60'}`}
+      >
       {/* Top Menu Section */}
       <div className="p-3 space-y-1">
         <div className="flex items-center justify-between px-2 py-1 mb-2">
@@ -55,9 +81,18 @@ export const Sidebar: React.FC = () => {
               Emergency CAD Modules
             </span>
           )}
+          {/* Mobile close button */}
+          <button
+            onClick={() => setIsMobileNavOpen(false)}
+            className="md:hidden p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded transition-colors ml-auto"
+            title="Close navigation"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          {/* Desktop collapse toggle */}
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded transition-colors ml-auto"
+            className="hidden md:block p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded transition-colors ml-auto"
             title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -70,7 +105,7 @@ export const Sidebar: React.FC = () => {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleSelectTab(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
                   isActive
                     ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 font-semibold shadow-sm'
@@ -108,7 +143,10 @@ export const Sidebar: React.FC = () => {
         )}
 
         <button
-          onClick={() => setPage('landing')}
+          onClick={() => {
+            setIsMobileNavOpen(false);
+            setPage('landing');
+          }}
           className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-900 rounded-lg border border-slate-800/80 transition-colors ${
             collapsed ? 'justify-center' : ''
           }`}
@@ -119,5 +157,6 @@ export const Sidebar: React.FC = () => {
         </button>
       </div>
     </aside>
+    </>
   );
 };

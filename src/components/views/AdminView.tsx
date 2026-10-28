@@ -13,23 +13,32 @@ import {
 } from 'lucide-react';
 
 export const AdminView: React.FC = () => {
-  const { incidents, sectors, facilities } = useApp();
+  const { incidents, sectors, facilities, currentUser, setCurrentUserRole, hasPermission } = useApp();
 
   const [heatThreshold, setHeatThreshold] = useState(35);
   const [floodThreshold, setFloodThreshold] = useState(25);
   const [waterDeficitTrigger, setWaterDeficitTrigger] = useState(10000);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState<string | null>(null);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
 
   const handleSaveThresholds = (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    if (!hasPermission(4)) {
+      setPermissionError(
+        `Permission Denied: Current session (${currentUser.title}, Level ${currentUser.level}) lacks authorization. Switch to Incident Commander (Level 4) to modify system risk thresholds.`
+      );
+      setTimeout(() => setPermissionError(null), 5000);
+      return;
+    }
+    setSavedSuccess('Risk thresholds updated in live early-warning inference engine.');
+    setTimeout(() => setSavedSuccess(null), 4000);
   };
 
   const exportAuditLogJSON = () => {
     const data = {
       exportTimestamp: new Date().toISOString(),
       system: 'LIFE-LINE AI Emergency Intelligence Platform',
+      activeOperator: currentUser,
       sectors,
       facilities,
       incidents,
@@ -41,6 +50,43 @@ export const AdminView: React.FC = () => {
     a.download = `lifeline_cad_audit_${Date.now()}.json`;
     a.click();
   };
+
+  const rolesList: {
+    role: 'commander' | 'dispatcher' | 'logistics' | 'citizen';
+    title: string;
+    level: number;
+    desc: string;
+    auth: string;
+  }[] = [
+    {
+      role: 'commander',
+      title: 'Incident Commander',
+      level: 4,
+      desc: 'Full write authority, EWS threshold calibration, CAD dispatch, public audio broadcasting.',
+      auth: 'LEVEL 4 · FULL ROOT AUTHORITY',
+    },
+    {
+      role: 'dispatcher',
+      title: 'CAD Dispatcher',
+      level: 3,
+      desc: 'Triage 911 incidents, auto-dispatch emergency fleet units, update ETAs, and commit rebalances.',
+      auth: 'LEVEL 3 · DISPATCH & FLEET WRITE',
+    },
+    {
+      role: 'logistics',
+      title: 'Facility Logistics Lead',
+      level: 2,
+      desc: 'Update cooling center occupancy, potable water tank supplies, and monitor evacuation corridors.',
+      auth: 'LEVEL 2 · LOGISTICS TELEMETRY WRITE',
+    },
+    {
+      role: 'citizen',
+      title: 'Citizen Portal Guest',
+      level: 1,
+      desc: 'Submit on-the-ground damage photos, locate open shelters, view public vulnerability alerts.',
+      auth: 'LEVEL 1 · PUBLIC READ & REPORT',
+    },
+  ];
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 gap-4 bg-[#080C14] text-slate-100 select-none">
@@ -62,9 +108,16 @@ export const AdminView: React.FC = () => {
       </div>
 
       {savedSuccess && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-xs flex items-center gap-2">
+        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-xs flex items-center gap-2 animate-fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Risk thresholds updated in live early-warning inference engine.</span>
+          <span>{savedSuccess}</span>
+        </div>
+      )}
+
+      {permissionError && (
+        <div className="p-3 bg-red-950/40 border border-red-500/50 rounded-lg text-red-300 text-xs flex items-center gap-2 animate-fade-in">
+          <Lock className="w-4 h-4 text-red-400 shrink-0" />
+          <span>{permissionError}</span>
         </div>
       )}
 
@@ -140,63 +193,76 @@ export const AdminView: React.FC = () => {
                 className="mt-2 w-full py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold rounded-lg text-xs shadow-lg transition-all flex items-center justify-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Save Alert Thresholds</span>
+                <span>Save Alert Thresholds (Requires Level 4)</span>
               </button>
             </form>
           </div>
         </div>
 
-        {/* Roles & Security Policy */}
+        {/* Roles & Security Policy with Interactive Role Switching */}
         <div className="p-4 bg-[#090D16] border border-slate-800 rounded-xl flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Lock className="w-4 h-4 text-emerald-400" />
-              <h3 className="font-bold text-white text-sm">Role-Based Access Governance (RBAC)</h3>
+            <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-400" />
+                <h3 className="font-bold text-white text-sm">Role-Based Access Governance (RBAC)</h3>
+              </div>
+              <span className="text-[11px] font-mono text-cyan-400">
+                Active: {currentUser.title} (L{currentUser.level})
+              </span>
             </div>
             <p className="text-xs text-slate-400 mb-4">
-              Enforces authorization boundaries between CAD dispatchers, field responders, and public triage.
+              Click &quot;Assume Role&quot; to test the application under different authorization boundaries and verification rules.
             </p>
 
-            <div className="space-y-2 text-xs">
-              <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-white block">Incident Commander</span>
-                  <span className="text-[10px] text-slate-400">Full write authority, CAD dispatch, public TTS alert</span>
-                </div>
-                <span className="px-2 py-0.5 bg-cyan-500/20 text-cyan-300 font-mono text-[10px] rounded font-bold">
-                  LEVEL 4
-                </span>
-              </div>
+            <div className="space-y-2.5 text-xs">
+              {rolesList.map((item) => {
+                const isActive = currentUser.role === item.role;
 
-              <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-white block">CAD Dispatcher</span>
-                  <span className="text-[10px] text-slate-400">Triage incidents, assign vehicle fleet, update ETA</span>
-                </div>
-                <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 font-mono text-[10px] rounded font-bold">
-                  LEVEL 3
-                </span>
-              </div>
+                return (
+                  <div
+                    key={item.role}
+                    className={`p-3 rounded-xl border transition-all ${
+                      isActive
+                        ? 'bg-cyan-950/30 border-cyan-500/50 ring-1 ring-cyan-500/30'
+                        : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white text-xs">{item.title}</span>
+                        {isActive && (
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            ACTIVE SESSION
+                          </span>
+                        )}
+                      </div>
+                      <span className="px-2 py-0.5 bg-slate-800 text-cyan-300 font-mono text-[10px] rounded font-bold">
+                        LEVEL {item.level}
+                      </span>
+                    </div>
 
-              <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-white block">Facility Logistics Lead</span>
-                  <span className="text-[10px] text-slate-400">Update cooling center occupancy & water tank telemetry</span>
-                </div>
-                <span className="px-2 py-0.5 bg-amber-500/20 text-amber-300 font-mono text-[10px] rounded font-bold">
-                  LEVEL 2
-                </span>
-              </div>
+                    <p className="text-[11px] text-slate-400 mb-2 leading-relaxed">{item.desc}</p>
 
-              <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-white block">Citizen Portal Guest</span>
-                  <span className="text-[10px] text-slate-400">Submit unverified damage photo & locate nearest shelter</span>
-                </div>
-                <span className="px-2 py-0.5 bg-slate-800 text-slate-400 font-mono text-[10px] rounded font-bold">
-                  LEVEL 1
-                </span>
-              </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                      <span className="text-[10px] text-slate-500 font-mono">{item.auth}</span>
+                      {!isActive ? (
+                        <button
+                          onClick={() => setCurrentUserRole(item.role)}
+                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-[11px] font-semibold transition-colors"
+                        >
+                          Assume Role
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Active Operator</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -15,6 +15,7 @@ import {
   Clock,
   ArrowRight,
   Radio,
+  X,
 } from 'lucide-react';
 import { PredictiveRiskTrendChart } from './PredictiveRiskTrendChart';
 
@@ -23,43 +24,81 @@ export const IntelligencePanel: React.FC = () => {
     selectedSector,
     selectedFacility,
     selectedIncident,
+    setSelectedIncident,
     facilities,
     setIsExplainModalOpen,
     setIsTTSModalOpen,
     setActiveTab,
+    isRightPanelOpen,
+    setIsRightPanelOpen,
     t,
   } = useApp();
 
+  // Backdrop on mobile when panel is explicitly opened
+  const mobileBackdrop = isRightPanelOpen ? (
+    <div
+      onClick={() => setIsRightPanelOpen(false)}
+      className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs xl:hidden animate-fade-in"
+      aria-hidden="true"
+    />
+  ) : null;
+
+  const panelContainerClass = isRightPanelOpen
+    ? 'fixed inset-y-0 right-0 z-50 w-80 sm:w-96 h-full shadow-2xl flex xl:static xl:z-auto xl:h-[calc(100vh-4rem)] bg-[#090D16] border-l border-slate-800 flex-col overflow-y-auto p-4 select-none shrink-0'
+    : 'hidden xl:flex w-80 2xl:w-96 bg-[#090D16] border-l border-slate-800 flex-col h-[calc(100vh-4rem)] overflow-y-auto p-4 select-none shrink-0';
+
   if (!selectedSector && !selectedFacility && !selectedIncident) {
     return (
-      <aside className="w-80 xl:w-96 bg-[#090D16] border-l border-slate-800 p-4 flex flex-col items-center justify-center text-center text-slate-500 select-none shrink-0">
-        <Compass className="w-8 h-8 text-slate-600 mb-2 animate-spin-slow" />
-        <div className="font-semibold text-slate-400 text-xs">No Target Selected</div>
-        <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
-          Click any map sector, emergency shelter, or CAD incident marker to inspect real-time intelligence.
-        </p>
-      </aside>
+      <>
+        {mobileBackdrop}
+        <aside className={`${panelContainerClass} items-center justify-center text-center text-slate-500`}>
+          <div className="w-full flex justify-end xl:hidden mb-2">
+            <button
+              onClick={() => setIsRightPanelOpen(false)}
+              className="p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <Compass className="w-8 h-8 text-slate-600 mb-2 animate-spin-slow" />
+          <div className="font-semibold text-slate-400 text-xs">No Target Selected</div>
+          <p className="text-[11px] text-slate-500 mt-1 max-w-[200px]">
+            Click any map sector, emergency shelter, or CAD incident marker to inspect real-time intelligence.
+          </p>
+        </aside>
+      </>
     );
   }
 
   // If incident is selected, prioritize incident inspection
   if (selectedIncident) {
     return (
-      <aside className="w-80 xl:w-96 bg-[#090D16] border-l border-slate-800 flex flex-col h-[calc(100vh-4rem)] overflow-y-auto p-4 select-none shrink-0">
-        {/* Incident Header */}
-        <div className="pb-3 border-b border-slate-800 mb-4">
-          <div className="flex items-center justify-between mb-1">
-            <span className="font-mono text-xs font-bold text-red-400">{selectedIncident.code}</span>
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                selectedIncident.severity === 'CRITICAL'
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-              }`}
-            >
-              {selectedIncident.severity}
-            </span>
-          </div>
+      <>
+        {mobileBackdrop}
+        <aside className={panelContainerClass}>
+          {/* Incident Header */}
+          <div className="pb-3 border-b border-slate-800 mb-4">
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-mono text-xs font-bold text-red-400">{selectedIncident.code}</span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                    selectedIncident.severity === 'CRITICAL'
+                      ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                  }`}
+                >
+                  {selectedIncident.severity}
+                </span>
+                <button
+                  onClick={() => setIsRightPanelOpen(false)}
+                  className="xl:hidden p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded"
+                  title="Close Intelligence Panel"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           <h3 className="font-bold text-white text-sm leading-snug">{selectedIncident.title}</h3>
           <div className="flex items-center gap-2 mt-2 text-[11px] text-slate-400">
             <Clock className="w-3.5 h-3.5 text-slate-500" />
@@ -133,6 +172,7 @@ export const IntelligencePanel: React.FC = () => {
           </button>
         </div>
       </aside>
+      </>
     );
   }
 
@@ -142,89 +182,101 @@ export const IntelligencePanel: React.FC = () => {
     const percent = Math.round((selectedFacility.currentOccupancy / selectedFacility.totalCapacity) * 100);
 
     return (
-      <aside className="w-80 xl:w-96 bg-[#090D16] border-l border-slate-800 flex flex-col h-[calc(100vh-4rem)] overflow-y-auto p-4 select-none shrink-0">
-        <div className="pb-3 border-b border-slate-800 mb-4">
-          <div className="flex items-center justify-between mb-1">
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-              {selectedFacility.type}
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                isFull
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-              }`}
-            >
-              {selectedFacility.status}
-            </span>
-          </div>
-          <h3 className="font-bold text-white text-sm leading-snug">{selectedFacility.name}</h3>
-          <p className="text-[11px] text-slate-400 mt-1">{selectedFacility.address}</p>
-        </div>
-
-        {/* Capacity Gauges */}
-        <div className="space-y-3 mb-4">
-          <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-lg">
-            <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-400">Occupancy Utilization:</span>
-              <span className="font-bold text-white font-mono">{percent}%</span>
-            </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all duration-500 ${
-                  percent >= 90 ? 'bg-red-500' : percent >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-                }`}
-                style={{ width: `${Math.min(100, percent)}%` }}
-              ></div>
-            </div>
-            <div className="flex justify-between text-[11px] text-slate-400 font-mono mt-2">
-              <span>Current: {selectedFacility.currentOccupancy}</span>
-              <span>Total Beds: {selectedFacility.totalCapacity}</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
-              <span className="text-[10px] text-slate-400 uppercase font-mono">Potable Water</span>
-              <div className="text-base font-bold text-cyan-300 font-mono mt-0.5">
-                {selectedFacility.waterSupplyLiters.toLocaleString()} L
-              </div>
-            </div>
-            <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
-              <span className="text-[10px] text-slate-400 uppercase font-mono">Medical Staff</span>
-              <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
-                {selectedFacility.medicalStaffCount} Medics
-              </div>
-            </div>
-          </div>
-
-          <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-lg text-xs space-y-1 font-mono text-[11px]">
-            <div className="flex justify-between">
-              <span className="text-slate-400">Emergency Generator:</span>
-              <span className={selectedFacility.generatorOnline ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>
-                {selectedFacility.generatorOnline ? 'ONLINE (100%)' : 'OFFLINE / TRIP'}
+      <>
+        {mobileBackdrop}
+        <aside className={panelContainerClass}>
+          <div className="pb-3 border-b border-slate-800 mb-4">
+            <div className="flex items-center justify-between mb-1">
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                {selectedFacility.type}
               </span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                    isFull
+                      ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  }`}
+                >
+                  {selectedFacility.status}
+                </span>
+                <button
+                  onClick={() => setIsRightPanelOpen(false)}
+                  className="xl:hidden p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded"
+                  title="Close Intelligence Panel"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-400">Dispatch Contact:</span>
-              <span className="text-white">{selectedFacility.contact}</span>
+            <h3 className="font-bold text-white text-sm leading-snug">{selectedFacility.name}</h3>
+            <p className="text-[11px] text-slate-400 mt-1">{selectedFacility.address}</p>
+          </div>
+
+          {/* Capacity Gauges */}
+          <div className="space-y-3 mb-4">
+            <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-lg">
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-slate-400">Occupancy Utilization:</span>
+                <span className="font-bold text-white font-mono">{percent}%</span>
+              </div>
+              <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-500 ${
+                    percent >= 90 ? 'bg-red-500' : percent >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${Math.min(100, percent)}%` }}
+                ></div>
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-400 font-mono mt-2">
+                <span>Current: {selectedFacility.currentOccupancy}</span>
+                <span>Total Beds: {selectedFacility.totalCapacity}</span>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-400">Telemetry Sync:</span>
-              <span className="text-slate-400">{selectedFacility.lastUpdated}</span>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
+                <span className="text-[10px] text-slate-400 uppercase font-mono">Potable Water</span>
+                <div className="text-base font-bold text-cyan-300 font-mono mt-0.5">
+                  {selectedFacility.waterSupplyLiters.toLocaleString()} L
+                </div>
+              </div>
+              <div className="p-2.5 bg-slate-900/80 border border-slate-800 rounded-lg">
+                <span className="text-[10px] text-slate-400 uppercase font-mono">Medical Staff</span>
+                <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
+                  {selectedFacility.medicalStaffCount} Medics
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-lg text-xs space-y-1 font-mono text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Emergency Generator:</span>
+                <span className={selectedFacility.generatorOnline ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>
+                  {selectedFacility.generatorOnline ? 'ONLINE (100%)' : 'OFFLINE / TRIP'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Dispatch Contact:</span>
+                <span className="text-white">{selectedFacility.contact}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Telemetry Sync:</span>
+                <span className="text-slate-400">{selectedFacility.lastUpdated}</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="mt-auto pt-3 border-t border-slate-800 space-y-2">
-          <button
-            onClick={() => setActiveTab('resources')}
-            className="w-full flex items-center justify-center gap-1.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-semibold shadow-lg transition-all"
-          >
-            <span>Update Capacity / Manage Inventory</span>
-          </button>
-        </div>
-      </aside>
+          <div className="mt-auto pt-3 border-t border-slate-800 space-y-2">
+            <button
+              onClick={() => setActiveTab('resources')}
+              className="w-full flex items-center justify-center gap-1.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg text-xs font-semibold shadow-lg transition-all"
+            >
+              <span>Update Capacity / Manage Inventory</span>
+            </button>
+          </div>
+        </aside>
+      </>
     );
   }
 
@@ -234,24 +286,35 @@ export const IntelligencePanel: React.FC = () => {
   const nearbyFacs = facilities.filter((f) => f.sectorId === sector.id);
 
   return (
-    <aside className="w-80 xl:w-96 bg-[#090D16] border-l border-slate-800 flex flex-col h-[calc(100vh-4rem)] overflow-y-auto p-4 select-none shrink-0">
-      {/* Sector Header */}
-      <div className="pb-3 border-b border-slate-800 mb-4">
-        <div className="flex items-center justify-between mb-1">
-          <span className="font-mono text-[11px] text-cyan-400 font-semibold">{sector.id}</span>
-          <span
-            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-              sector.category === 'Critical'
-                ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                : sector.category === 'Elevated'
-                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-            }`}
-          >
-            {sector.category.toUpperCase()} RISK
-          </span>
-        </div>
-        <h3 className="font-bold text-white text-base leading-snug">{sector.name}</h3>
+    <>
+      {mobileBackdrop}
+      <aside className={panelContainerClass}>
+        {/* Sector Header */}
+        <div className="pb-3 border-b border-slate-800 mb-4">
+          <div className="flex items-center justify-between mb-1">
+            <span className="font-mono text-[11px] text-cyan-400 font-semibold">{sector.id}</span>
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                  sector.category === 'Critical'
+                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                    : sector.category === 'Elevated'
+                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                }`}
+              >
+                {sector.category.toUpperCase()} RISK
+              </span>
+              <button
+                onClick={() => setIsRightPanelOpen(false)}
+                className="xl:hidden p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded"
+                title="Close Intelligence Panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <h3 className="font-bold text-white text-base leading-snug">{sector.name}</h3>
         <div className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-400">
           <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           <span>Sensor Sync: Real Time</span>
@@ -407,5 +470,6 @@ export const IntelligencePanel: React.FC = () => {
         </button>
       </div>
     </aside>
+    </>
   );
 };

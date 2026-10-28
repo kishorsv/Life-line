@@ -281,58 +281,83 @@ export const IncidentsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono text-[11px]">
-              {filteredIncidents.map((inc) => {
-                const isSelected = activeIncident?.id === inc.id;
-                return (
-                  <tr
-                    key={inc.id}
-                    onClick={() => {
-                      setSelectedIncident(inc);
-                      setSelectedCandidateIdx(0);
-                    }}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected ? 'bg-slate-800 text-white' : 'hover:bg-slate-900/60 text-slate-300'
-                    }`}
-                  >
-                    <td className="p-2.5 font-bold text-cyan-300">{inc.code}</td>
-                    <td className="p-2.5 font-sans font-semibold text-white flex items-center gap-1.5">
-                      {getCategoryIcon(inc.category)}
-                      <span>{inc.category}</span>
-                    </td>
-                    <td className="p-2.5 text-slate-400 truncate max-w-[140px] font-sans">{inc.address}</td>
-                    <td className="p-2.5">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                          inc.severity === 'CRITICAL'
-                            ? 'bg-red-500/20 text-red-400'
-                            : inc.severity === 'ELEVATED'
-                            ? 'bg-amber-500/20 text-amber-400'
-                            : 'bg-slate-800 text-slate-300'
-                        }`}
+              {filteredIncidents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <AlertTriangle className="w-6 h-6 text-slate-500" />
+                      <div className="font-semibold text-white text-xs">No incidents match active CAD filters</div>
+                      <p className="text-[11px] text-slate-500 max-w-xs font-sans">
+                        No active 911 emergency records match the selected severity, status, or search terms.
+                      </p>
+                      <button
+                        onClick={() => {
+                          setSeverityFilter('ALL');
+                          setStatusFilter('ALL');
+                          setCategoryFilter('ALL');
+                          setSearch('');
+                        }}
+                        className="mt-1 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-xs font-semibold font-sans transition-colors"
                       >
-                        {inc.severity}
-                      </span>
-                    </td>
-                    <td className="p-2.5">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
-                          inc.status === 'ON_SCENE'
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : inc.status === 'DISPATCHED'
-                            ? 'bg-cyan-500/20 text-cyan-300'
-                            : 'bg-amber-500/20 text-amber-400'
-                        }`}
-                      >
-                        {inc.status}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-slate-300 font-sans truncate max-w-[140px]">
-                      {inc.assignedUnit || <span className="text-slate-500 italic">Unassigned</span>}
-                    </td>
-                    <td className="p-2.5 text-right text-slate-500 font-sans">{inc.reportedAt}</td>
-                  </tr>
-                );
-              })}
+                        Reset All CAD Filters
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredIncidents.map((inc) => {
+                  const isSelected = activeIncident?.id === inc.id;
+                  return (
+                    <tr
+                      key={inc.id}
+                      onClick={() => {
+                        setSelectedIncident(inc);
+                        setSelectedCandidateIdx(0);
+                      }}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-slate-800 text-white' : 'hover:bg-slate-900/60 text-slate-300'
+                      }`}
+                    >
+                      <td className="p-2.5 font-bold text-cyan-300">{inc.code}</td>
+                      <td className="p-2.5 font-sans font-semibold text-white flex items-center gap-1.5">
+                        {getCategoryIcon(inc.category)}
+                        <span>{inc.category}</span>
+                      </td>
+                      <td className="p-2.5 text-slate-400 truncate max-w-[140px] font-sans">{inc.address}</td>
+                      <td className="p-2.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            inc.severity === 'CRITICAL'
+                              ? 'bg-red-500/20 text-red-400'
+                              : inc.severity === 'ELEVATED'
+                              ? 'bg-amber-500/20 text-amber-400'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {inc.severity}
+                        </span>
+                      </td>
+                      <td className="p-2.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                            inc.status === 'ON_SCENE'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : inc.status === 'DISPATCHED'
+                              ? 'bg-cyan-500/20 text-cyan-300'
+                              : 'bg-amber-500/20 text-amber-400'
+                          }`}
+                        >
+                          {inc.status}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-slate-300 font-sans truncate max-w-[140px]">
+                        {inc.assignedUnit || <span className="text-slate-500 italic">Unassigned</span>}
+                      </td>
+                      <td className="p-2.5 text-right text-slate-500 font-sans">{inc.reportedAt}</td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
