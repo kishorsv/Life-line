@@ -158,18 +158,30 @@ export const CommandBar: React.FC = () => {
         {/* Brand Lockup */}
         <div
           onClick={() => setPage('landing')}
-          className="flex items-center gap-2 cursor-pointer group shrink-0"
-          title="Return to Public Landing Page"
+          className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+          title="Return to Public Overview"
         >
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500 to-amber-600 flex items-center justify-center shadow-lg shadow-red-500/20 group-hover:scale-105 transition-transform">
-            <ShieldAlert className="w-4 h-4 text-white" />
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#ff2a5f] to-rose-700 flex items-center justify-center shadow-lg shadow-rose-500/30 group-hover:scale-105 transition-transform">
+            <svg
+              className="w-4 h-4 text-white"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+              <path d="M3.5 12h4l2-4 3 8 2-4h6" />
+            </svg>
           </div>
           <div className="hidden xs:block">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 leading-none">
               <span className="font-bold text-base tracking-tight text-white font-sans">LIFE-LINE</span>
-              <span className="px-1 py-0.2 bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-bold rounded border border-cyan-500/30">
-                AI
-              </span>
+              <span className="font-bold text-base tracking-tight text-[#ff2a5f] font-sans">AI</span>
+            </div>
+            <div className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
+              CAD Command
             </div>
           </div>
         </div>

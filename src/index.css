@@ -9,6 +9,8 @@
   body {
     font-family: var(--font-sans);
     overflow-x: hidden;
+    background-color: #070B14;
+    color: #F1F5F9;
   }
 }
 
@@ -18,14 +20,14 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(7, 11, 20, 0.8);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.8);
+  background: rgba(30, 41, 59, 0.9);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 1);
+  background: rgba(56, 189, 248, 0.5);
 }
 
 /* Radar pulse animation for GIS tactical markers */
@@ -35,21 +37,64 @@
   100% { transform: scale(2.2); opacity: 0; }
 }
 
+@keyframes pulse-glow-red {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(255, 42, 95, 0.4), inset 0 0 10px rgba(255, 42, 95, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(255, 42, 95, 0.8), inset 0 0 20px rgba(255, 42, 95, 0.4);
+  }
+}
+
+@keyframes pulse-glow-cyan {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(0, 210, 255, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(0, 210, 255, 0.7);
+  }
+}
+
 .animate-ping-subtle {
   animation: ping-subtle 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.animate-glow-red {
+  animation: pulse-glow-red 3s ease-in-out infinite;
+}
+
+.animate-glow-cyan {
+  animation: pulse-glow-cyan 3s ease-in-out infinite;
 }
 
 /* Scanline and tactical grid overlays */
 .bg-grid-tactical {
   background-size: 32px 32px;
   background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
 }
 
 .bg-grid-tactical-dense {
   background-size: 16px 16px;
   background-image: 
-    linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+    linear-gradient(to right, rgba(56, 189, 248, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.07) 1px, transparent 1px);
 }
+
+.glass-panel {
+  background: rgba(11, 19, 41, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.glass-panel-hover:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 0 12px 36px -8px rgba(0, 210, 255, 0.15);
+}
+
+.font-script {
+  font-family: 'Caveat', 'Brush Script MT', cursive, sans-serif;
+}
+
