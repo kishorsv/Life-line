@@ -292,6 +292,14 @@ export interface OperatorProfile {
   level: number;
   callsign: string;
   division: string;
+  email?: string;
+  photoURL?: string;
+}
+
+export interface UserProfile extends OperatorProfile {
+  email: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 

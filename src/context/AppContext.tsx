@@ -17,6 +17,24 @@ import {
 } from '../types';
 import { getTranslation } from '../utils/translations';
 import { alertService } from '../services/alertService';
+import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
+import {
+  auth,
+  signInWithGoogle,
+  logOut,
+  testConnection,
+  fetchSectors,
+  fetchFacilities,
+  fetchIncidents,
+  fetchCitizenReports,
+  updateFacilityInDb,
+  saveIncidentToDb,
+  updateIncidentInDb,
+  deleteIncidentFromDb,
+  saveCitizenReportToDb,
+  saveUserProfileToDb,
+  fetchUserProfile,
+} from '../services/firebase';
 import {
   INITIAL_WEATHER,
   INITIAL_SECTORS,
@@ -130,6 +148,12 @@ interface AppContextType {
     note?: string,
     actor?: string
   ) => Promise<void>;
+  firebaseUser: FirebaseUser | null;
+  dbStatus: 'connected' | 'syncing' | 'offline';
+  isAuthLoading: boolean;
+  loginWithGoogle: () => Promise<void>;
+  logoutUser: () => Promise<void>;
+  deleteIncident: (id: string) => Promise<void>;
   submitCitizenReport: (data: Partial<CitizenReport> & { imageBase64?: string }) => Promise<CitizenReport>;
 }
 
@@ -157,6 +181,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<OperatorProfile>(OPERATOR_ROLES.commander);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [dbStatus, setDbStatus] = useState<'connected' | 'syncing' | 'offline'>('syncing');
 
   const setCurrentUserRole = (role: UserRole) => {
     setCurrentUser(OPERATOR_ROLES[role] || OPERATOR_ROLES.commander);
@@ -165,6 +192,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hasPermission = (minLevel: number) => {
     return currentUser.level >= minLevel;
   };
+
+  // Google Authentication Integration
+  const loginWithGoogle = async () => {
+    try {
+      const user = await signInWithGoogle();
+      if (user) {
+        setFirebaseUser(user);
+      }
+    } catch (err) {
+      console.error('Login error:', err);
+    }
+  };
+
+  const logoutUser = async () => {
+    try {
+      await logOut();
+      setFirebaseUser(null);
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  };
+
+  // Initial Auth & Connection Initialization
+  useEffect(() => {
+    testConnection().then((connected) => {
+      setDbStatus(connected ? 'connected' : 'offline');
+    });
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setIsAuthLoading(false);
+      if (user) {
+        try {
+          const profile = await fetchUserProfile(user.uid);
+          if (profile) {
+            setCurrentUser(profile);
+          } else {
+            const newProfile = {
+              id: user.uid,
+              name: user.displayName || user.email?.split('@')[0] || 'CAD Operator',
+              role: currentUser.role,
+              title: currentUser.title,
+              level: currentUser.level,
+              callsign: currentUser.callsign,
+              division: currentUser.division,
+              email: user.email || 'operator@emergency.cad',
+              photoURL: user.photoURL || undefined,
+            };
+            setCurrentUser(newProfile);
+            await saveUserProfileToDb(newProfile);
+          }
+        } catch (e) {
+          console.warn('Could not sync user profile to DB:', e);
+        }
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const [isExplainModalOpen, setIsExplainModalOpen] = useState(false);
   const [isTTSModalOpen, setIsTTSModalOpen] = useState(false);
@@ -229,7 +315,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshData = async () => {
     try {
-      // 1. Weather
+      // 1. Live Weather
       try {
         const weatherRes = await fetch('/api/weather/current');
         if (weatherRes.ok) {
@@ -237,65 +323,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setWeather(weatherJson);
         }
       } catch {
-        // Retain verified baseline weather if dev server is warming up
+        // Retain verified baseline weather
       }
 
-      // 2. Sectors
+      // 2. Sectors from persistent Firestore
       try {
+        const dbSectors = await fetchSectors();
+        if (dbSectors && dbSectors.length > 0) {
+          setSectors(dbSectors);
+          if (!selectedSector) setSelectedSector(dbSectors[0]);
+          setDbStatus('connected');
+        }
+      } catch {
+        // Fall back to REST API
         const sectorsRes = await fetch('/api/sectors');
         if (sectorsRes.ok) {
           const data = await sectorsRes.json();
           if (data.sectors && data.sectors.length > 0) {
             setSectors(data.sectors);
-            if (!selectedSector) {
-              setSelectedSector(data.sectors[0]);
-            }
+            if (!selectedSector) setSelectedSector(data.sectors[0]);
           }
         }
-      } catch {
-        // Retain local sector data
       }
 
-      // 3. Facilities
+      // 3. Facilities from persistent Firestore
       try {
+        const dbFacs = await fetchFacilities();
+        if (dbFacs && dbFacs.length > 0) {
+          setFacilities(dbFacs);
+          setDbStatus('connected');
+        }
+      } catch {
         const facRes = await fetch('/api/facilities');
         if (facRes.ok) {
           const data = await facRes.json();
-          if (data.facilities) {
-            setFacilities(data.facilities);
-          }
+          if (data.facilities) setFacilities(data.facilities);
         }
-      } catch {
-        // Retain local facilities
       }
 
-      // 4. Incidents
+      // 4. Incidents from persistent Firestore
       try {
+        const dbIncidents = await fetchIncidents();
+        if (dbIncidents && dbIncidents.length > 0) {
+          setIncidents(dbIncidents);
+          setDbStatus('connected');
+        }
+      } catch {
         const incRes = await fetch('/api/incidents');
         if (incRes.ok) {
           const data = await incRes.json();
-          if (data.incidents) {
-            setIncidents(data.incidents);
-          }
+          if (data.incidents) setIncidents(data.incidents);
         }
-      } catch {
-        // Retain local incidents
       }
 
-      // 5. Citizen Reports
+      // 5. Citizen Reports from persistent Firestore
       try {
+        const dbReports = await fetchCitizenReports();
+        if (dbReports && dbReports.length > 0) {
+          setCitizenReports(dbReports);
+          setDbStatus('connected');
+        }
+      } catch {
         const citRes = await fetch('/api/citizen-reports');
         if (citRes.ok) {
           const data = await citRes.json();
-          if (data.reports) {
-            setCitizenReports(data.reports);
-          }
+          if (data.reports) setCitizenReports(data.reports);
         }
-      } catch {
-        // Retain local citizen reports
       }
     } catch (err: any) {
-      console.warn('Backend API connection initializing; telemetry cache active:', err?.message || err);
+      console.warn('Backend sync encountered:', err?.message || err);
+      setDbStatus('offline');
     }
   };
 
@@ -352,30 +449,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
-    // 2. Persist to server API if reachable
+    // 2. Persist directly to Cloud Firestore
     try {
-      const res = await fetch(`/api/facilities/${id}`, {
+      await updateFacilityInDb(id, {
+        currentOccupancy: occupancy,
+        waterSupplyLiters: water,
+        ...(status ? { status } : {}),
+      });
+      setDbStatus('connected');
+    } catch (err) {
+      console.warn('Firestore facility update failed, attempting REST fallback:', err);
+    }
+
+    // 3. Sync to REST API if reachable
+    try {
+      await fetch(`/api/facilities/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentOccupancy: occupancy, waterSupplyLiters: water, status }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.facility) {
-          setFacilities((prev) => prev.map((f) => (f.id === id ? data.facility : f)));
-          if (selectedFacility?.id === id) {
-            setSelectedFacility(data.facility);
-          }
-        }
-      }
     } catch {
-      // Local state already updated optimistically
+      // Local state already updated
     }
   };
 
   const addIncident = async (payload: Partial<Incident>): Promise<Incident> => {
     const generatedId = `INC-${Math.floor(100 + Math.random() * 900)}`;
-    const fallbackIncident: Incident = {
+    const newIncident: Incident = {
       id: generatedId,
       code: `${generatedId.toLowerCase()}${Math.random().toString(36).substring(2, 6)}`,
       category: payload.category || 'Heat Stroke / Medical',
@@ -396,27 +496,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ],
     };
 
+    // 1. Optimistic local state update
+    setIncidents((prev) => [newIncident, ...prev]);
+    setSelectedIncident(newIncident);
+
+    // 2. Save directly to Cloud Firestore
     try {
-      const res = await fetch('/api/incidents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.incident) {
-          setIncidents((prev) => [data.incident, ...prev.filter((i) => i.id !== data.incident.id)]);
-          setSelectedIncident(data.incident);
-          return data.incident;
-        }
-      }
-    } catch {
-      // Fallback to local state creation
+      await saveIncidentToDb(newIncident);
+      setDbStatus('connected');
+    } catch (err) {
+      console.warn('Firestore incident creation failed, attempting REST fallback:', err);
     }
 
-    setIncidents((prev) => [fallbackIncident, ...prev]);
-    setSelectedIncident(fallbackIncident);
-    return fallbackIncident;
+    // 3. Sync to REST API if running
+    try {
+      await fetch('/api/incidents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newIncident),
+      });
+    } catch {}
+
+    return newIncident;
   };
 
   const updateIncidentState = async (
@@ -427,7 +528,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     note?: string,
     actor?: string
   ) => {
+    const timeNow = 'Just now';
+    const actionNote = note || `Status transitioned to ${status}`;
+    const actorName = actor || currentUser.name;
+
     // 1. Optimistic local update
+    let updatedIncident: Incident | null = null;
     setIncidents((prev) =>
       prev.map((i) => {
         if (i.id === id) {
@@ -437,14 +543,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             assignedUnit: assignedUnit !== undefined ? assignedUnit : i.assignedUnit,
             etaMinutes: etaMinutes !== undefined ? etaMinutes : i.etaMinutes,
             timeline: [
-              {
-                time: 'Just now',
-                action: note || `Status transitioned to ${status}`,
-                actor: actor || currentUser.name,
-              },
+              { time: timeNow, action: actionNote, actor: actorName },
               ...i.timeline,
             ],
           };
+          updatedIncident = updated;
           if (selectedIncident?.id === id) {
             setSelectedIncident(updated);
           }
@@ -454,29 +557,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
-    // 2. Persist to server API
+    // 2. Persist to Cloud Firestore
     try {
-      const res = await fetch(`/api/incidents/${id}`, {
+      await updateIncidentInDb(id, {
+        status,
+        ...(assignedUnit !== undefined ? { assignedUnit } : {}),
+        ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+        timeline: updatedIncident ? (updatedIncident as Incident).timeline : [],
+      });
+      setDbStatus('connected');
+    } catch (err) {
+      console.warn('Firestore incident update error:', err);
+    }
+
+    // 3. Sync to REST API if reachable
+    try {
+      await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, assignedUnit, etaMinutes, note, actor: actor || currentUser.name }),
+        body: JSON.stringify({ status, assignedUnit, etaMinutes, note: actionNote, actor: actorName }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.incident) {
-          setIncidents((prev) => prev.map((i) => (i.id === id ? data.incident : i)));
-          if (selectedIncident?.id === id) {
-            setSelectedIncident(data.incident);
-          }
-        }
-      }
-    } catch {
-      // Optimistic update already saved
+    } catch {}
+  };
+
+  const deleteIncident = async (id: string): Promise<void> => {
+    // 1. Optimistic local update
+    setIncidents((prev) => prev.filter((i) => i.id !== id));
+    if (selectedIncident?.id === id) {
+      setSelectedIncident(null);
+    }
+
+    // 2. Persist deletion in Cloud Firestore
+    try {
+      await deleteIncidentFromDb(id);
+      setDbStatus('connected');
+    } catch (err) {
+      console.warn('Firestore delete incident error:', err);
     }
   };
 
   const submitCitizenReport = async (payload: Partial<CitizenReport> & { imageBase64?: string }): Promise<CitizenReport> => {
-    const fallbackReport: CitizenReport = {
+    const newReport: CitizenReport = {
       id: `CIT-${Math.floor(200 + Math.random() * 800)}`,
       category: payload.category || 'Other',
       title: payload.title || 'Community Observation',
@@ -493,25 +614,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       urgency: payload.category === 'Heat Emergency' || payload.category === 'Flooding' ? 'HIGH' : 'MEDIUM',
     };
 
+    // 1. Optimistic update
+    setCitizenReports((prev) => [newReport, ...prev]);
+
+    // 2. Save directly to Cloud Firestore
     try {
-      const res = await fetch('/api/citizen-reports', {
+      await saveCitizenReportToDb(newReport);
+      setDbStatus('connected');
+    } catch (err) {
+      console.warn('Firestore citizen report save error:', err);
+    }
+
+    // 3. Sync to REST API
+    try {
+      await fetch('/api/citizen-reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.report) {
-          setCitizenReports((prev) => [data.report, ...prev]);
-          return data.report;
-        }
-      }
-    } catch {
-      // Local fallback
-    }
+    } catch {}
 
-    setCitizenReports((prev) => [fallbackReport, ...prev]);
-    return fallbackReport;
+    return newReport;
   };
 
   const acknowledgeNotification = (id: string) => {
@@ -560,6 +683,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         setCurrentUserRole,
         hasPermission,
+        firebaseUser,
+        dbStatus,
+        isAuthLoading,
+        loginWithGoogle,
+        logoutUser,
+        deleteIncident,
         notifications,
         acknowledgeNotification,
         currentBreachAlert,

@@ -24,6 +24,9 @@ import {
   ArrowRight,
   ShieldAlert,
   Zap,
+  Trash2,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
 import {
   calculateDistanceKm,
@@ -39,6 +42,10 @@ export const IncidentsView: React.FC = () => {
     selectedIncident,
     setSelectedIncident,
     updateIncidentState,
+    deleteIncident,
+    hasPermission,
+    refreshData,
+    dbStatus,
     setIsNewIncidentModalOpen,
     setActiveTab,
   } = useApp();
@@ -50,6 +57,20 @@ export const IncidentsView: React.FC = () => {
   const [operatorNote, setOperatorNote] = useState<string>('');
   const [selectedCandidateIdx, setSelectedCandidateIdx] = useState<number>(0);
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshData();
+      setActionSuccessNotice('CAD Queue synchronized with Firestore database.');
+      setTimeout(() => setActionSuccessNotice(null), 3000);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const filteredIncidents = incidents.filter((inc) => {
     const matchSev = severityFilter === 'ALL' || inc.severity === severityFilter;
@@ -164,6 +185,27 @@ export const IncidentsView: React.FC = () => {
     setTimeout(() => setActionSuccessNotice(null), 3000);
   };
 
+  const handleDeleteIncident = async () => {
+    if (!activeIncident) return;
+    if (!hasPermission(2)) {
+      setActionSuccessNotice('Permission Denied: Deleting CAD records requires Level 2+ clearance.');
+      setTimeout(() => setActionSuccessNotice(null), 4000);
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      await deleteIncident(activeIncident.id);
+      setActionSuccessNotice(`CAD Incident ${activeIncident.code} permanently purged from database.`);
+      setShowDeleteConfirm(false);
+      setTimeout(() => setActionSuccessNotice(null), 4000);
+    } catch (err) {
+      console.error('Delete incident error:', err);
+      setActionSuccessNotice('Failed to purge incident record.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   // Metrics
   const criticalCount = incidents.filter((i) => i.severity === 'CRITICAL' && i.status !== 'RESOLVED').length;
   const dispatchedCount = incidents.filter((i) => i.status === 'DISPATCHED' || i.status === 'ON_SCENE').length;
@@ -215,6 +257,16 @@ export const IncidentsView: React.FC = () => {
                   className="w-full pl-8 pr-3 py-1 bg-slate-900 border border-slate-800 rounded text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                 />
               </div>
+
+              <button
+                onClick={handleManualRefresh}
+                disabled={isRefreshing}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 rounded text-xs transition-colors shrink-0 disabled:opacity-50"
+                title="Synchronize queue with Cloud Firestore"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Sync DB</span>
+              </button>
 
               <button
                 onClick={() => setIsNewIncidentModalOpen(true)}
@@ -537,6 +589,41 @@ export const IncidentsView: React.FC = () => {
               >
                 Resolved
               </button>
+            </div>
+
+            {/* Authorized Incident Purge / Delete Control */}
+            <div className="pt-1">
+              {!showDeleteConfirm ? (
+                <button
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="w-full py-1 text-slate-500 hover:text-rose-400 text-[11px] font-mono flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Purge Record from Database</span>
+                </button>
+              ) : (
+                <div className="p-2 bg-rose-950/40 border border-rose-500/40 rounded-lg text-xs space-y-2 animate-in fade-in">
+                  <div className="flex items-center gap-1.5 text-rose-300 font-semibold text-[11px]">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>Permanently delete {activeIncident.code} from Firestore?</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handleDeleteIncident}
+                      disabled={isDeleting}
+                      className="flex-1 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold text-[11px] transition-colors disabled:opacity-50"
+                    >
+                      {isDeleting ? 'Deleting...' : 'Confirm Purge'}
+                    </button>
+                    <button
+                      onClick={() => setShowDeleteConfirm(false)}
+                      className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-semibold text-[11px] transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

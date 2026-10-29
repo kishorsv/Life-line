@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "Sector": {
+      "title": "Sector",
+      "description": "Geographical urban division with environmental risk metrics and vulnerability data",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier for the sector" },
+        "name": { "type": "string", "description": "Display name of the district/sector" },
+        "category": { "type": "string", "enum": ["Critical", "Elevated", "Moderate", "Low"], "description": "Risk category" },
+        "riskScore": { "type": "number", "description": "Composite risk score (0-100)" },
+        "heatRisk": { "type": "number", "description": "Urban heat risk index (0-100)" },
+        "floodRisk": { "type": "number", "description": "Hydrological flood risk index (0-100)" },
+        "lst": { "type": "number", "description": "Land surface temperature in Celsius" },
+        "ndvi": { "type": "number", "description": "Normalized Difference Vegetation Index (-1 to 1)" },
+        "ndbi": { "type": "number", "description": "Normalized Difference Built-up Index (-1 to 1)" },
+        "bbcCoverage": { "type": "number", "description": "Building block coverage percentage" },
+        "population": { "type": "number", "description": "Total resident population" },
+        "vulnerablePopulation": { "type": "number", "description": "Count of elderly, young, and mobility-impaired residents" },
+        "availableShelterCapacity": { "type": "number", "description": "Total active shelter beds" },
+        "requiredWaterLiters": { "type": "number", "description": "Hydration threshold demand in liters" },
+        "availableWaterLiters": { "type": "number", "description": "Current on-site potable water supply" },
+        "roadAccessibilityStatus": { "type": "string", "enum": ["Fully Open", "Partially Blocked", "Severe Closure"], "description": "Arterial road passability" },
+        "lat": { "type": "number", "description": "Centroid latitude coordinate" },
+        "lng": { "type": "number", "description": "Centroid longitude coordinate" },
+        "polygon": { "type": "array", "description": "GeoJSON coordinate boundary rings" },
+        "activeIncidentsCount": { "type": "number", "description": "Number of currently active emergencies" },
+        "keyDrivers": { "type": "array", "description": "List of primary environmental stress factors" }
+      },
+      "required": ["id", "name", "category", "riskScore", "heatRisk", "floodRisk", "lat", "lng"]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "Critical emergency infrastructure including cooling centers, shelters, and water depots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Facility CAD identifier" },
+        "name": { "type": "string", "description": "Facility name" },
+        "type": { "type": "string", "enum": ["Cooling Center", "Emergency Shelter", "Drinking Water Point", "Medical Support"], "description": "Facility classification" },
+        "address": { "type": "string", "description": "Civic street address" },
+        "lat": { "type": "number", "description": "Latitude coordinate" },
+        "lng": { "type": "number", "description": "Longitude coordinate" },
+        "totalCapacity": { "type": "number", "description": "Maximum occupant capacity" },
+        "currentOccupancy": { "type": "number", "description": "Current registered occupants" },
+        "waterSupplyLiters": { "type": "number", "description": "Potable water reserves in liters" },
+        "generatorOnline": { "type": "boolean", "description": "Auxiliary power generator operational status" },
+        "medicalStaffCount": { "type": "number", "description": "Stationed medical personnel" },
+        "status": { "type": "string", "enum": ["Operational", "Near Capacity", "At Capacity", "Temporarily Closed"], "description": "Current operational status" },
+        "contact": { "type": "string", "description": "Facility emergency dispatch phone" },
+        "sectorId": { "type": "string", "description": "Parent sector identifier" },
+        "lastUpdated": { "type": "string", "description": "Timestamp of latest status verification" }
+      },
+      "required": ["id", "name", "type", "address", "lat", "lng", "totalCapacity", "currentOccupancy", "status"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "CAD emergency incident tracked in real-time across the urban grid",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Incident CAD identifier" },
+        "code": { "type": "string", "description": "Short cryptographic reference code" },
+        "category": { "type": "string", "enum": ["Heat Stroke / Medical", "Urban Flash Flood", "Power Grid Failure", "Water Main Rupture", "Road Submersion", "Elderly Distress"], "description": "Hazard classification" },
+        "severity": { "type": "string", "enum": ["CRITICAL", "ELEVATED", "MODERATE", "LOW"], "description": "Risk triage priority" },
+        "title": { "type": "string", "description": "Incident summary headline" },
+        "description": { "type": "string", "description": "Detailed situation report" },
+        "address": { "type": "string", "description": "Location description or street address" },
+        "sectorId": { "type": "string", "description": "Parent sector ID" },
+        "lat": { "type": "number", "description": "Latitude coordinate" },
+        "lng": { "type": "number", "description": "Longitude coordinate" },
+        "reportedAt": { "type": "string", "description": "Time the call was received" },
+        "status": { "type": "string", "enum": ["NEW", "TRIAGED", "DISPATCHED", "ON_SCENE", "RESOLVED"], "description": "CAD dispatch workflow status" },
+        "callerName": { "type": "string", "description": "Reporting party name" },
+        "callerPhone": { "type": "string", "description": "Contact telephone number" },
+        "assignedUnit": { "type": "string", "description": "Dispatched emergency asset identifier" },
+        "etaMinutes": { "type": "number", "description": "Estimated arrival time in minutes" },
+        "timeline": { "type": "array", "description": "Audit log of dispatch transitions" }
+      },
+      "required": ["id", "category", "severity", "title", "address", "sectorId", "status", "timeline"]
+    },
+    "CitizenReport": {
+      "title": "CitizenReport",
+      "description": "Public hazard submission verified by Gemini AI vision and CAD triage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique report reference ID" },
+        "category": { "type": "string", "enum": ["Water Shortage", "Flooding", "Cooling Facility Issue", "Blocked Route", "Heat Emergency", "Other"], "description": "Report category" },
+        "title": { "type": "string", "description": "Brief headline of observation" },
+        "description": { "type": "string", "description": "User description of ground conditions" },
+        "locationName": { "type": "string", "description": "Street or landmark location" },
+        "lat": { "type": "number", "description": "Pin latitude coordinate" },
+        "lng": { "type": "number", "description": "Pin longitude coordinate" },
+        "submittedAt": { "type": "string", "description": "Submission ISO timestamp" },
+        "status": { "type": "string", "enum": ["PENDING_TRIAGE", "VERIFIED", "CORROBORATED", "RESOLVED"], "description": "Triage status" },
+        "hasImage": { "type": "boolean", "description": "Whether photo evidence was attached" },
+        "imageBase64": { "type": "string", "description": "Base64 encoded thumbnail or photo" },
+        "aiVerificationSummary": { "type": "string", "description": "Gemini AI multimodal inspection notes" },
+        "urgency": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "Initial urgency assessment" }
+      },
+      "required": ["id", "category", "title", "description", "locationName", "submittedAt", "status"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "CAD operator account profile with role and access clearance level",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email", "description": "Operator municipal or user email" },
+        "displayName": { "type": "string", "description": "Full name or callsign" },
+        "role": { "type": "string", "enum": ["commander", "dispatcher", "logistics", "citizen"], "description": "Role classification" },
+        "level": { "type": "number", "description": "Clearance tier (1 to 4)" },
+        "callsign": { "type": "string", "description": "Tactical callsign" },
+        "division": { "type": "string", "description": "Assigned operational division" },
+        "photoURL": { "type": "string", "description": "Profile avatar URL" },
+        "createdAt": { "type": "string", "description": "Account registration timestamp" },
+        "updatedAt": { "type": "string", "description": "Last activity timestamp" }
+      },
+      "required": ["id", "email", "role", "level"]
+    },
+    "AutoDispatchAuditEntry": {
+      "title": "AutoDispatchAuditEntry",
+      "description": "Immutable log of automated dispatch suggestions and algorithm decisions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Audit record identifier" },
+        "timestamp": { "type": "string", "description": "Execution timestamp" },
+        "incidentId": { "type": "string", "description": "Target incident ID" },
+        "incidentCode": { "type": "string", "description": "Target incident code" },
+        "incidentTitle": { "type": "string", "description": "Incident headline" },
+        "assignedUnit": { "type": "string", "description": "Recommended unit identifier" },
+        "originFacility": { "type": "string", "description": "Source facility name" },
+        "etaMinutes": { "type": "number", "description": "Estimated response time" },
+        "priorityScore": { "type": "number", "description": "Algorithmic match score" },
+        "reasoningSummary": { "type": "string", "description": "Algorithmic decision explanation" },
+        "action": { "type": "string", "enum": ["AUTO_DISPATCHED", "PENDING_APPROVAL", "MANUALLY_OVERRIDDEN"], "description": "Dispatch action taken" }
+      },
+      "required": ["id", "timestamp", "incidentId", "assignedUnit", "action"]
+    }
+  },
+  "firestore": {
+    "/sectors/{sectorId}": {
+      "schema": "Sector",
+      "description": "GIS urban sectors with environmental metrics and risk telemetry"
+    },
+    "/facilities/{facilityId}": {
+      "schema": "Facility",
+      "description": "Emergency shelters, cooling centers, and hydration depots"
+    },
+    "/incidents/{incidentId}": {
+      "schema": "Incident",
+      "description": "Real-time CAD incidents logged, triaged, and dispatched"
+    },
+    "/citizenReports/{reportId}": {
+      "schema": "CitizenReport",
+      "description": "Community hazard reports submitted for AI analysis and corroboration"
+    },
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Operator user accounts and clearance credentials"
+    },
+    "/auditEntries/{auditId}": {
+      "schema": "AutoDispatchAuditEntry",
+      "description": "Audit logs of auto-dispatch algorithmic suggestions and operator actions"
+    }
+  }
+}

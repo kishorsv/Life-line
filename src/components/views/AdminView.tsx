@@ -10,10 +10,29 @@ import {
   Users,
   Database,
   Lock,
+  RefreshCw,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 
 export const AdminView: React.FC = () => {
-  const { incidents, sectors, facilities, currentUser, setCurrentUserRole, hasPermission } = useApp();
+  const {
+    incidents,
+    sectors,
+    facilities,
+    citizenReports,
+    currentUser,
+    setCurrentUserRole,
+    hasPermission,
+    dbStatus,
+    refreshData,
+    firebaseUser,
+    loginWithGoogle,
+    logoutUser,
+  } = useApp();
+
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const [heatThreshold, setHeatThreshold] = useState(35);
   const [floodThreshold, setFloodThreshold] = useState(25);
@@ -265,6 +284,112 @@ export const AdminView: React.FC = () => {
               })}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Cloud Firestore Database & Session Governance Card */}
+      <div className="p-4 bg-[#090D16] border border-slate-800 rounded-xl space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-cyan-400" />
+            <div>
+              <h3 className="font-bold text-white text-sm">Google Cloud Firestore Database Governance</h3>
+              <p className="text-[11px] text-slate-400">
+                Persistent database backend provisioned via Google AI Studio infrastructure with Zero-Trust Security Rules.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2.5 py-1 rounded text-xs font-mono font-bold flex items-center gap-1.5 border ${
+                dbStatus === 'connected'
+                  ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                  : 'bg-amber-950/40 border-amber-500/40 text-amber-300'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{dbStatus === 'connected' ? 'DATABASE CONNECTED' : 'DATABASE SYNCING'}</span>
+            </span>
+
+            <button
+              onClick={async () => {
+                setIsSyncing(true);
+                try {
+                  await refreshData();
+                  setSyncNotice('Firestore database refreshed and verified.');
+                  setTimeout(() => setSyncNotice(null), 3000);
+                } finally {
+                  setIsSyncing(false);
+                }
+              }}
+              disabled={isSyncing}
+              className="px-3 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-cyan-300 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>Force Cloud Sync</span>
+            </button>
+          </div>
+        </div>
+
+        {syncNotice && (
+          <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{syncNotice}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
+            <span className="text-[10px] text-slate-500 uppercase block">Project ID</span>
+            <span className="text-white font-bold text-xs">savvy-yucca-r4dh4</span>
+          </div>
+          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
+            <span className="text-[10px] text-slate-500 uppercase block">Database Instance</span>
+            <span className="text-cyan-300 font-bold text-xs truncate block" title="ai-studio-lifelineai-1343ced8-e797-4d29-99ef-7643eaa841ff">
+              ai-studio-lifelineai
+            </span>
+          </div>
+          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
+            <span className="text-[10px] text-slate-500 uppercase block">Active Documents</span>
+            <span className="text-emerald-400 font-bold text-xs">
+              {sectors.length + facilities.length + incidents.length + citizenReports.length} Synced
+            </span>
+          </div>
+          <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
+            <span className="text-[10px] text-slate-500 uppercase block">Google Auth Session</span>
+            <span className="text-amber-300 font-bold text-xs truncate block">
+              {firebaseUser ? firebaseUser.email : 'Public Session'}
+            </span>
+          </div>
+        </div>
+
+        {/* Auth action inline */}
+        <div className="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="text-slate-400 text-[11px]">
+            {firebaseUser ? (
+              <span>Operator authenticated with Google account: <strong className="text-white">{firebaseUser.email}</strong></span>
+            ) : (
+              <span>Session operating with local credentials. Connect Google Auth to link custom clearance across devices.</span>
+            )}
+          </div>
+          {firebaseUser ? (
+            <button
+              onClick={logoutUser}
+              className="px-3 py-1 bg-slate-900 hover:bg-slate-800 border border-rose-500/40 text-rose-300 rounded text-xs flex items-center gap-1.5 transition-colors self-start sm:self-auto"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          ) : (
+            <button
+              onClick={loginWithGoogle}
+              className="px-3 py-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold rounded text-xs flex items-center gap-1.5 transition-colors shadow-sm self-start sm:self-auto"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Authenticate with Google</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

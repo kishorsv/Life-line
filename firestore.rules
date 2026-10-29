@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Users collection
+    match /users/{userId} {
+      allow read: if true;
+      allow create, update: if isValidId(userId)
+        && request.resource.data.keys().hasAll(['id', 'email', 'role', 'level'])
+        && request.resource.data.id == userId
+        && request.resource.data.level is number
+        && request.resource.data.level <= 4;
+      allow delete: if false;
+    }
+
+    // 2. Sectors collection
+    match /sectors/{sectorId} {
+      allow read: if true;
+      allow create, update: if isValidId(sectorId)
+        && request.resource.data.keys().hasAll(['id', 'name', 'category', 'riskScore'])
+        && request.resource.data.riskScore is number;
+      allow delete: if false;
+    }
+
+    // 3. Facilities collection
+    match /facilities/{facilityId} {
+      allow read: if true;
+      allow create, update: if isValidId(facilityId)
+        && request.resource.data.keys().hasAll(['id', 'name', 'type', 'totalCapacity', 'currentOccupancy'])
+        && request.resource.data.currentOccupancy is number
+        && request.resource.data.currentOccupancy >= 0;
+      allow delete: if isValidId(facilityId);
+    }
+
+    // 4. Incidents collection
+    match /incidents/{incidentId} {
+      allow read: if true;
+      allow create: if isValidId(incidentId)
+        && request.resource.data.keys().hasAll(['id', 'title', 'category', 'severity', 'status'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0;
+      allow update: if isValidId(incidentId)
+        && request.resource.data.title is string;
+      allow delete: if isValidId(incidentId);
+    }
+
+    // 5. Citizen Reports collection
+    match /citizenReports/{reportId} {
+      allow read: if true;
+      allow create: if isValidId(reportId)
+        && request.resource.data.keys().hasAll(['id', 'title', 'category', 'description', 'status'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string;
+      allow update: if isValidId(reportId);
+      allow delete: if isValidId(reportId);
+    }
+
+    // 6. Audit Entries collection
+    match /auditEntries/{auditId} {
+      allow read: if true;
+      allow create: if isValidId(auditId)
+        && request.resource.data.keys().hasAll(['id', 'timestamp', 'incidentId', 'assignedUnit']);
+      allow update, delete: if false;
+    }
+
+    // 7. Connection health test path
+    match /test/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
