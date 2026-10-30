@@ -13,6 +13,11 @@ import {
   RefreshCw,
   LogIn,
   LogOut,
+  Volume2,
+  VolumeX,
+  BellRing,
+  Radio,
+  Play,
 } from 'lucide-react';
 
 export const AdminView: React.FC = () => {
@@ -29,16 +34,38 @@ export const AdminView: React.FC = () => {
     firebaseUser,
     loginWithGoogle,
     logoutUser,
+    audioAlertsEnabled,
+    setAudioAlertsEnabled,
+    playAlertChime,
   } = useApp();
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [isPlayingTestTone, setIsPlayingTestTone] = useState(false);
 
   const [heatThreshold, setHeatThreshold] = useState(35);
   const [floodThreshold, setFloodThreshold] = useState(25);
   const [waterDeficitTrigger, setWaterDeficitTrigger] = useState(10000);
   const [savedSuccess, setSavedSuccess] = useState<string | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
+
+  const handleToggleAudio = () => {
+    const nextState = !audioAlertsEnabled;
+    setAudioAlertsEnabled(nextState);
+    if (nextState) {
+      playAlertChime();
+      setSavedSuccess('Audio notifications enabled for incoming urgent incidents & early-warning breaches.');
+    } else {
+      setSavedSuccess('Audio notifications disabled (silent visual alerts only).');
+    }
+    setTimeout(() => setSavedSuccess(null), 4000);
+  };
+
+  const handleTestAudio = () => {
+    setIsPlayingTestTone(true);
+    playAlertChime();
+    setTimeout(() => setIsPlayingTestTone(false), 700);
+  };
 
   const handleSaveThresholds = (e: React.FormEvent) => {
     e.preventDefault();
@@ -215,6 +242,125 @@ export const AdminView: React.FC = () => {
                 <span>Save Alert Thresholds (Requires Level 4)</span>
               </button>
             </form>
+          </div>
+        </div>
+
+        {/* Urgent Incident Audio Notification Configuration */}
+        <div className="p-4 bg-[#090D16] border border-slate-800 rounded-xl flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center gap-2">
+                {audioAlertsEnabled ? (
+                  <Volume2 className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-amber-400" />
+                )}
+                <h3 className="font-bold text-white text-sm">Urgent Incident Audio Notifications</h3>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
+                  audioAlertsEnabled
+                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                    : 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                }`}
+              >
+                {audioAlertsEnabled ? '● AUDIO ACTIVE' : '○ MUTED (VISUAL ONLY)'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 mb-4">
+              Enable acoustic tones for incoming high-priority emergency incidents to ensure critical alarms are heard immediately.
+            </p>
+
+            {/* Toggle Switch Component */}
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 mb-3.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-bold text-white text-xs flex items-center gap-1.5">
+                    <BellRing className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Acoustic Chime for Urgent Calls</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Audible tone on incoming CRITICAL & ELEVATED dispatches
+                  </div>
+                </div>
+
+                {/* Modern Switch Toggle */}
+                <button
+                  type="button"
+                  onClick={handleToggleAudio}
+                  role="switch"
+                  aria-checked={audioAlertsEnabled}
+                  className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-cyan-400/50 ${
+                    audioAlertsEnabled
+                      ? 'bg-gradient-to-r from-emerald-500 to-cyan-500 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+                      : 'bg-slate-800 border-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      audioAlertsEnabled ? 'translate-x-7' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Notification Criteria Breakdown */}
+            <div className="space-y-2 text-xs mb-4">
+              <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800/80 flex items-center justify-between">
+                <span className="text-slate-300 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                  <span>CRITICAL Severity Incidents</span>
+                </span>
+                <span className="font-mono text-[11px] text-rose-400 font-bold">
+                  {audioAlertsEnabled ? 'Acoustic Siren' : 'Muted'}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800/80 flex items-center justify-between">
+                <span className="text-slate-300 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <span>ELEVATED Severity Incidents</span>
+                </span>
+                <span className="font-mono text-[11px] text-amber-400 font-bold">
+                  {audioAlertsEnabled ? 'Acoustic Siren' : 'Muted'}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800/80 flex items-center justify-between">
+                <span className="text-slate-300 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                  <span>EWS Sensor Threshold Breaches</span>
+                </span>
+                <span className="font-mono text-[11px] text-cyan-300 font-bold">
+                  {audioAlertsEnabled ? 'Chime Active' : 'Muted'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Test Audio Chime Button */}
+          <div className="pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={handleTestAudio}
+              className={`w-full py-2.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                isPlayingTestTone
+                  ? 'bg-emerald-500 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.5)] scale-[1.02]'
+                  : 'bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-cyan-400 text-cyan-300'
+              }`}
+            >
+              <Volume2 className={`w-4 h-4 ${isPlayingTestTone ? 'animate-bounce' : ''}`} />
+              <span>
+                {isPlayingTestTone
+                  ? 'Playing Acoustic Chime (880Hz / 1174Hz)...'
+                  : 'Test Urgent Incident Audio Chime'}
+              </span>
+            </button>
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 mt-2 px-1">
+              <span>Web Audio API Synthesizer</span>
+              <span>Zero-latency (&lt;5ms)</span>
+            </div>
           </div>
         </div>
 

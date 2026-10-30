@@ -155,6 +155,9 @@ interface AppContextType {
   logoutUser: () => Promise<void>;
   deleteIncident: (id: string) => Promise<void>;
   submitCitizenReport: (data: Partial<CitizenReport> & { imageBase64?: string }) => Promise<CitizenReport>;
+  audioAlertsEnabled: boolean;
+  setAudioAlertsEnabled: (enabled: boolean) => void;
+  playAlertChime: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -184,6 +187,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [dbStatus, setDbStatus] = useState<'connected' | 'syncing' | 'offline'>('syncing');
+  const [audioAlertsEnabled, setAudioAlertsEnabledState] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('lifeline_audio_alerts');
+      return stored !== null ? stored === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const setAudioAlertsEnabled = (enabled: boolean) => {
+    setAudioAlertsEnabledState(enabled);
+    alertService.setAudioEnabled(enabled);
+    try {
+      localStorage.setItem('lifeline_audio_alerts', String(enabled));
+    } catch {}
+  };
+
+  const playAlertChime = () => {
+    alertService.playEmergencyChime();
+  };
+
+  useEffect(() => {
+    alertService.setAudioEnabled(audioAlertsEnabled);
+  }, [audioAlertsEnabled]);
 
   const setCurrentUserRole = (role: UserRole) => {
     setCurrentUser(OPERATOR_ROLES[role] || OPERATOR_ROLES.commander);
@@ -500,6 +527,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIncidents((prev) => [newIncident, ...prev]);
     setSelectedIncident(newIncident);
 
+    // Audio chime for urgent incoming incidents if audio alert toggle is enabled
+    if (audioAlertsEnabled && (newIncident.severity === 'CRITICAL' || newIncident.severity === 'ELEVATED')) {
+      alertService.playEmergencyChime();
+    }
+
     // 2. Save directly to Cloud Firestore
     try {
       await saveIncidentToDb(newIncident);
@@ -709,6 +741,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addIncident,
         updateIncidentState,
         submitCitizenReport,
+        audioAlertsEnabled,
+        setAudioAlertsEnabled,
+        playAlertChime,
       }}
     >
       {children}

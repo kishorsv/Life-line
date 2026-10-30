@@ -15,6 +15,7 @@ class AlertServiceClass {
   private timerId: NodeJS.Timeout | null = null;
   private isRunning: boolean = false;
   private recentAlertIds: Set<string> = new Set();
+  private audioEnabled: boolean = true;
 
   public thresholds: AlertThresholds = {
     heatRisk: 85,
@@ -23,6 +24,17 @@ class AlertServiceClass {
     waterDeficit: 20000,
     shelterOccupancyPct: 90,
   };
+
+  /**
+   * Configure audio notification status
+   */
+  public setAudioEnabled(enabled: boolean): void {
+    this.audioEnabled = enabled;
+  }
+
+  public isAudioEnabled(): boolean {
+    return this.audioEnabled;
+  }
 
   /**
    * Subscribe a callback to receive live threshold breach alerts
@@ -38,8 +50,10 @@ class AlertServiceClass {
    * Broadcast an alert to all subscribers
    */
   private notify(alert: ThresholdBreachAlert) {
-    // Play subtle emergency audio chime via Web Audio API (zero external assets)
-    this.playEmergencyChime();
+    // Play subtle emergency audio chime via Web Audio API if enabled
+    if (this.audioEnabled) {
+      this.playEmergencyChime();
+    }
 
     this.listeners.forEach((listener) => {
       try {
@@ -53,7 +67,7 @@ class AlertServiceClass {
   /**
    * Play an audible 2-tone tactical emergency alert chime
    */
-  private playEmergencyChime() {
+  public playEmergencyChime() {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return;

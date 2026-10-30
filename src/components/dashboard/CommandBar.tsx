@@ -29,6 +29,7 @@ import {
   Database,
   LogIn,
   LogOut,
+  VolumeX,
 } from 'lucide-react';
 
 export const CommandBar: React.FC = () => {
@@ -68,6 +69,9 @@ export const CommandBar: React.FC = () => {
     dbStatus,
     loginWithGoogle,
     logoutUser,
+    audioAlertsEnabled,
+    setAudioAlertsEnabled,
+    playAlertChime,
     t,
   } = useApp();
 
@@ -542,6 +546,37 @@ export const CommandBar: React.FC = () => {
           <span className="hidden sm:inline">AI Analysis</span>
         </button>
 
+        {/* Urgent Alert Audio Notification Toggle */}
+        <button
+          onClick={() => {
+            const next = !audioAlertsEnabled;
+            setAudioAlertsEnabled(next);
+            if (next) {
+              playAlertChime();
+              setRoleNotice('Acoustic chime ENABLED for incoming urgent incidents & breaches.');
+            } else {
+              setRoleNotice('Acoustic chime MUTED (silent visual alerts only).');
+            }
+            setTimeout(() => setRoleNotice(null), 3500);
+          }}
+          className={`p-1.5 rounded-lg border transition-all ${
+            audioAlertsEnabled
+              ? 'bg-emerald-950/40 hover:bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+              : 'bg-slate-900 hover:bg-slate-800 text-slate-500 border-slate-800'
+          }`}
+          title={
+            audioAlertsEnabled
+              ? 'Urgent incident audio alerts: ACTIVE (Click to mute)'
+              : 'Urgent incident audio alerts: MUTED (Click to enable)'
+          }
+        >
+          {audioAlertsEnabled ? (
+            <Volume2 className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <VolumeX className="w-4 h-4 text-slate-500" />
+          )}
+        </button>
+
         {/* Audio Broadcast Trigger */}
         <button
           onClick={() => {
@@ -555,7 +590,7 @@ export const CommandBar: React.FC = () => {
           className="p-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 rounded-lg transition-colors"
           title="Audio Emergency Broadcast (TTS)"
         >
-          <Volume2 className="w-4 h-4 text-amber-400" />
+          <Radio className="w-4 h-4 text-amber-400" />
         </button>
 
         {/* Language Selector */}
